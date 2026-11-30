@@ -5,6 +5,7 @@
  *
  * Usage:  node scripts/create-issues.mjs [--dry-run]   create labels, milestones, issues
  *         node scripts/create-issues.mjs --assign      assign owners (after invites accepted)
+ *         node scripts/create-issues.mjs --update      rewrite bodies of existing issues from issues.json
  * Needs:  gh CLI authenticated with access to REPO.
  */
 import { execFileSync } from "node:child_process";
@@ -13,6 +14,7 @@ import { readFileSync } from "node:fs";
 const REPO = process.env.REPO ?? "srimanh/agentgate";
 const DRY = process.argv.includes("--dry-run");
 const ASSIGN_ONLY = process.argv.includes("--assign");
+const UPDATE = process.argv.includes("--update");
 const issues = JSON.parse(readFileSync(new URL("./issues.json", import.meta.url), "utf8"));
 
 const gh = (...args) =>
@@ -51,6 +53,51 @@ const MILESTONES = {
     "2026-12-03",
     "Full demo runs end to end 3 times; backup video recorded",
   ],
+};
+
+const OWNER_NAMES = { srimanh: "Sriman", ABHISA888: "Abhinivesh", Harsheni10160: "Deva Harsheni" };
+const PRIORITY = {
+  P0: "🔴 P0, must have for the demo",
+  P1: "🟡 P1, should have",
+  P2: "⚪ P2, only if time is left",
+};
+
+const body = (i) => {
+  const priority = i.labels.find((l) => /^P\d$/.test(l));
+  return [
+    `> **Owner:** ${OWNER_NAMES[i.owner] ?? i.owner} · **Priority:** ${PRIORITY[priority]} · **Milestone:** ${MILESTONES[i.ms][0]}`,
+    ``,
+    `## 📖 User story`,
+    i.story,
+    ``,
+    `## 🤔 Why this matters`,
+    i.why,
+    ``,
+    `## 🛠️ How to build it`,
+    ...i.steps.map((s, n) => `${n + 1}. ${s}`),
+    ``,
+    `## ✅ Acceptance criteria`,
+    ...i.ac.map((a) => `- [ ] ${a}`),
+    ``,
+    `## 🧪 How to test`,
+    ...i.test.map((t) => `- ${t}`),
+    ``,
+    `## 📁 Files`,
+    ...(i.files.length ? i.files.map((f) => `- \`${f}\``) : ["- _n/a_"]),
+    ``,
+    `## 🔗 Depends on`,
+    i.deps.length
+      ? i.deps.map((d) => `\`${d}\``).join(", ")
+      : "_Nothing, you can start right away._",
+    ``,
+    `## 🏁 Definition of done`,
+    `- [ ] All acceptance criteria checked`,
+    `- [ ] Tests added or updated, \`npm run ci\` is green`,
+    `- [ ] PR says \`Closes #<this issue>\` and is approved by a code owner`,
+    ``,
+    `---`,
+    `<sub>Story \`${i.id}\` · New here? Read [README](../blob/main/README.md) → [architecture](../blob/main/docs/architecture.md) → [user stories](../blob/main/docs/user-stories.md).</sub>`,
+  ].join("\n");
 };
 
 if (ASSIGN_ONLY) {
@@ -111,33 +158,35 @@ for (const [title, due, description] of Object.values(MILESTONES))
       `description=${description}`,
     );
 
+if (UPDATE) {
+  const list = JSON.parse(
+    gh(
+      "issue",
+      "list",
+      "--repo",
+      REPO,
+      "--state",
+      "all",
+      "--limit",
+      "500",
+      "--json",
+      "number,title",
+    ),
+  );
+  for (const i of issues) {
+    const found = list.find((x) => x.title.startsWith(`[${i.id}]`));
+    if (!found) continue;
+    gh("issue", "edit", String(found.number), "--repo", REPO, "--body", body(i));
+    console.log(`✓ updated ${i.id} (#${found.number})`);
+  }
+  process.exit(0);
+}
+
 const existing = DRY
   ? []
   : JSON.parse(
       gh("issue", "list", "--repo", REPO, "--state", "all", "--limit", "500", "--json", "title"),
     ).map((i) => i.title);
-
-const body = (i) =>
-  [
-    `## User story`,
-    i.story,
-    ``,
-    `## Acceptance criteria`,
-    ...i.ac.map((a) => `- [ ] ${a}`),
-    ``,
-    `## Files`,
-    ...(i.files.length ? i.files.map((f) => `- \`${f}\``) : ["- _n/a_"]),
-    ``,
-    `## Depends on`,
-    i.deps.length ? i.deps.map((d) => `\`${d}\``).join(", ") : "_none_",
-    ``,
-    `## Definition of done`,
-    `- [ ] Acceptance criteria met`,
-    `- [ ] Tests added or updated; \`npm run ci\` green`,
-    `- [ ] PR references this issue (\`Closes #…\`) and is reviewed`,
-    ``,
-    `<sub>Story \`${i.id}\` · full context in [\`docs/user-stories.md\`](../blob/main/docs/user-stories.md)</sub>`,
-  ].join("\n");
 
 for (const i of issues) {
   const title = `[${i.id}] ${i.title}`;
