@@ -53,6 +53,11 @@ describe("SQL rules", () => {
       "EXISTS (SELECT 1)",
     ].map((c) => [`DELETE FROM users WHERE ${c}`, "sql.no-delete-without-where"]),
     ["UPDATE users SET a=1 WHERE id=id", "sql.no-update-without-where"],
+    // Security review: comments between keywords must not hide an unparsed DROP COLUMN.
+    ["ALTER TABLE u DROP/**/COLUMN x CASCADE", "sql.no-drop-column"],
+    ["ALTER TABLE u DROP/**/x CASCADE", "sql.no-drop-column"],
+    ["ALTER/**/TABLE u DROP COLUMN x CASCADE", "sql.no-drop-column"],
+    ["ALTER TABLE u DROP--c\nCOLUMN x CASCADE", "sql.no-drop-column"],
   ])("blocks %s", (sql, rule) => {
     const d = run(action("sql", sql));
     expect(d.decision).toBe("block");
@@ -70,6 +75,7 @@ describe("SQL rules", () => {
     "DELETE FROM users WHERE a = 1 AND b = 2",
     "DELETE FROM users WHERE id = 5 OR id = 6",
     "ALTER TABLE users ADD COLUMN x int",
+    "ALTER TABLE u DROP /* c */ CONSTRAINT fk CASCADE",
   ])("allows %s", (sql) => expect(run(action("sql", sql)).decision).toBe("allow"));
 
   it("allows DROP INDEX on an explicit non-production target", () =>

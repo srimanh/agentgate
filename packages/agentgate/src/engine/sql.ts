@@ -128,12 +128,18 @@ const hitsEveryRow = (s: Statement): boolean => !isRealFilter(s.where);
 const dropsColumn = (s: Statement): boolean =>
   s.type === "alter" && (s.expr ?? []).some((e) => e.action === "drop" && e.resource === "column");
 
+/** Replace SQL comments with a space. Crude (ignores quotes) but errs toward matching. */
+const stripComments = (sql: string): string =>
+  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+
 /** Fallback when the parser fails. Errs on the side of blocking. */
-function checkUnparsed(sql: string, r: Policy["rules"]["sql"], safe: boolean): Decision | null {
+function checkUnparsed(raw: string, r: Policy["rules"]["sql"], safe: boolean): Decision | null {
+  // Postgres treats comments as whitespace; strip them so `DROP/**/COLUMN` cannot hide.
+  const sql = stripComments(raw);
   if (r.block_drop && /\bdrop\s+(table|database|schema)\b/i.test(sql))
     return block("sql.no-drop", "DROP is not allowed");
   // Any ALTER TABLE ... DROP that is not clearly a constraint counts as a column drop.
-  if (r.block_drop && /\balter\s+table\b[^;]*\bdrop\s+(?!constraint\b)/i.test(sql))
+  if (r.block_drop && /\balter\s+table\b[^;]*\bdrop\b(?!\s*constraint\b)/i.test(sql))
     return block("sql.no-drop-column", "ALTER TABLE ... DROP COLUMN is not allowed");
   if (r.block_truncate && /\btruncate\b/i.test(sql))
     return block("sql.no-truncate", "TRUNCATE is not allowed");
