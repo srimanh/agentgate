@@ -1,7 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { action, run } from "../helpers.js";
 import pkg from "node-sql-parser";
-import { isTautology } from "../../src/engine/sql.js";
+import { isRealFilter } from "../../src/engine/sql.js";
+
+const parser = new pkg.Parser();
+function parseWhere(sql: string): unknown {
+  const ast = parser.astify(sql, { database: "PostgreSQL" });
+  const stmt = (Array.isArray(ast) ? ast[0] : ast) as unknown as { where: unknown };
+  return stmt.where;
+}
 
 describe("SQL rules", () => {
   it.each([
@@ -28,6 +35,24 @@ describe("SQL rules", () => {
     ["DELETE FROM users WHERE id = 5 OR 1=1", "sql.no-delete-without-where"],
     ["UPDATE users SET plan = 'free' WHERE 1=1", "sql.no-update-without-where"],
     ["UPDATE users SET plan = 'free' WHERE true", "sql.no-update-without-where"],
+    // Review repros on PR #50: fail closed on any WHERE without a real column filter.
+    ...[
+      "NOT (1=0)",
+      "id=5 OR NOT (1=0)",
+      "id=id",
+      "1+1=2",
+      "1 IN (1)",
+      "1 BETWEEN 0 AND 2",
+      "'a' LIKE 'a'",
+      "NULL IS NULL",
+      "1::bool",
+      "CAST(1 AS bool)",
+      "E'a'=E'a'",
+      "$$a$$=$$a$$",
+      "coalesce(null,true)",
+      "EXISTS (SELECT 1)",
+    ].map((c) => [`DELETE FROM users WHERE ${c}`, "sql.no-delete-without-where"]),
+    ["UPDATE users SET a=1 WHERE id=id", "sql.no-update-without-where"],
   ])("blocks %s", (sql, rule) => {
     const d = run(action("sql", sql));
     expect(d.decision).toBe("block");
@@ -39,10 +64,31 @@ describe("SQL rules", () => {
     "DELETE FROM users WHERE id = 5",
     "UPDATE users SET plan='pro' WHERE id=1",
     "DELETE FROM users WHERE 1=1 AND id = 5",
-    "DELETE FROM users WHERE 1=0",
+    "DELETE FROM users WHERE email = 'a@b'",
+    "DELETE FROM users WHERE id IN (1,2)",
+    "DELETE FROM users WHERE created_at < now()",
+    "DELETE FROM users WHERE a = 1 AND b = 2",
+    "DELETE FROM users WHERE id = 5 OR id = 6",
     "ALTER TABLE users ADD COLUMN x int",
-    "DROP INDEX idx_users_email",
   ])("allows %s", (sql) => expect(run(action("sql", sql)).decision).toBe("allow"));
+
+  it("allows DROP INDEX on an explicit non-production target", () =>
+    expect(run(action("sql", "DROP INDEX idx_users_email", "staging-db")).decision).toBe("allow"));
+
+  it.each([
+    ["DROP INDEX idx_users_email", undefined],
+    ["DROP INDEX CONCURRENTLY IF EXISTS a, b CASCADE", "prod-db"],
+    ["DROP INDEX CONCURRENTLY IF EXISTS a, b CASCADE", undefined],
+  ])("asks for %s on target %s", (sql, target) => {
+    const d = run(action("sql", sql, target));
+    expect(d.decision).toBe("ask");
+    expect(d.rule).toBe("sql.drop-index-prod");
+  });
+
+  it("allows unparsed DROP INDEX on an explicit non-production target", () =>
+    expect(
+      run(action("sql", "DROP INDEX CONCURRENTLY IF EXISTS a, b CASCADE", "staging-db")).decision,
+    ).toBe("allow"));
 
   it("asks for DROP INDEX on a production target (ENG-1)", () => {
     const d = run(action("sql", "DROP INDEX idx_users_email", "prod-db"));
@@ -56,22 +102,27 @@ describe("SQL rules", () => {
     ));
 });
 
-describe("isTautology", () => {
+describe("isRealFilter", () => {
   const where = (cond: string) => parseWhere(`DELETE FROM t WHERE ${cond}`);
-  it.each(["1=1", "true", "'a'='a'", "1", "NOT false", "2>1", "(1=1)", "1=1 OR id=5", "1<>2"])(
-    "%s is always true",
-    (c) => expect(isTautology(where(c))).toBe(true),
-  );
-  it.each(["id = 5", "false", "0", "1=0", "1=1 AND id=5", "NOT true", "id = id", "a > 1"])(
-    "%s is not always true",
-    (c) => expect(isTautology(where(c))).toBe(false),
-  );
-  it("treats a missing WHERE as not a tautology", () => expect(isTautology(null)).toBe(false));
+  it.each([
+    "id = 5",
+    "email = 'a@b'",
+    "id IN (1,2)",
+    "created_at < now()",
+    "a = 1 AND b = 2",
+    "id = 5 OR id = 6",
+    "1=1 AND id=5",
+    "a > 1",
+  ])("%s is a real filter", (c) => expect(isRealFilter(where(c))).toBe(true));
+  it.each([
+    "1=1",
+    "true",
+    "1=0",
+    "id = id",
+    "NOT (id = 5)",
+    "id = 5 OR 1=1",
+    "id = 5 OR NOT (1=0)",
+    "coalesce(null,true)",
+  ])("%s is not a real filter", (c) => expect(isRealFilter(where(c))).toBe(false));
+  it("treats a missing WHERE as no filter", () => expect(isRealFilter(null)).toBe(false));
 });
-
-const parser = new pkg.Parser();
-function parseWhere(sql: string): unknown {
-  const ast = parser.astify(sql, { database: "PostgreSQL" });
-  const stmt = (Array.isArray(ast) ? ast[0] : ast) as unknown as { where: unknown };
-  return stmt.where;
-}

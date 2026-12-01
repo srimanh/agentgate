@@ -25,14 +25,12 @@ interface Statement {
 /** Minimal view of an expression node in a WHERE clause. */
 interface Expr {
   type?: string;
-  value?: unknown;
   operator?: string;
   left?: unknown;
   right?: unknown;
-  expr?: unknown;
+  table?: unknown;
+  column?: unknown;
 }
-
-type Literal = string | number | boolean;
 
 const block = (rule: string, reason: string): Decision => ({
   decision: "block",
@@ -57,83 +55,81 @@ function parse(sql: string): Statement[] | null {
   }
 }
 
+/** Comparison operators that can tie a column to a value. Anything else fails closed. */
+const COMPARISONS = new Set([
+  "=",
+  "<>",
+  "!=",
+  "<",
+  ">",
+  "<=",
+  ">=",
+  "IN",
+  "NOT IN",
+  "LIKE",
+  "NOT LIKE",
+  "ILIKE",
+  "NOT ILIKE",
+  "BETWEEN",
+  "NOT BETWEEN",
+  "IS",
+  "IS NOT",
+]);
+
 /**
- * Evaluate a constant expression node. Returns undefined for anything that
- * depends on row data (columns, functions, ...), so only pure literals decide.
+ * Stable keys of every column referenced in a node. Does not descend into
+ * subqueries: their columns belong to another table and prove nothing here.
  */
-function evalConst(node: unknown): Literal | undefined {
-  const n = (node ?? {}) as Expr;
-  switch (n.type) {
-    case "number":
-    case "bool":
-    case "single_quote_string":
-    case "string":
-      return n.value as Literal;
-    case "unary_expr":
-      if (n.operator?.toUpperCase() !== "NOT") return undefined;
-      return truthy(evalConst(n.expr)) === undefined ? undefined : !truthy(evalConst(n.expr));
-    case "binary_expr":
-      return evalBinary(n.operator?.toUpperCase() ?? "", n.left, n.right);
-    default:
-      return undefined;
+function columns(node: unknown, out = new Set<string>()): Set<string> {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    node.forEach((n) => columns(n, out));
+    return out;
   }
+  const n = node as Expr & Record<string, unknown>;
+  if (n.type === "select" || "ast" in n) return out;
+  if (n.type === "column_ref") {
+    out.add(JSON.stringify([n.table ?? null, n.column]));
+    return out;
+  }
+  Object.values(n).forEach((v) => columns(v, out));
+  return out;
 }
 
-function truthy(v: Literal | undefined): boolean | undefined {
-  if (v === undefined) return undefined;
-  if (typeof v === "string") return undefined; // Postgres rejects WHERE 'a'; stay neutral.
-  return Boolean(v);
-}
-
-function evalBinary(op: string, l: unknown, r: unknown): Literal | undefined {
-  if (op === "OR" || op === "AND") {
-    const a = truthy(evalConst(l));
-    const b = truthy(evalConst(r));
-    // `x OR true` is true whatever x is; `AND` needs both sides known and true.
-    if (op === "OR") return a === true || b === true ? true : undefined;
-    return a === true && b === true ? true : undefined;
-  }
-  const a = evalConst(l);
-  const b = evalConst(r);
-  if (a === undefined || b === undefined || typeof a !== typeof b) return undefined;
-  switch (op) {
-    case "=":
-      return a === b;
-    case "<>":
-    case "!=":
-      return a !== b;
-    case ">":
-      return a > b;
-    case "<":
-      return a < b;
-    case ">=":
-      return a >= b;
-    case "<=":
-      return a <= b;
-    default:
-      return undefined;
-  }
+/** One side references a column that the other side does not: `id = 5`, not `id = id`. */
+function comparesColumn(l: unknown, r: unknown): boolean {
+  const a = columns(l);
+  const b = columns(r);
+  return [...a].some((c) => !b.has(c)) || [...b].some((c) => !a.has(c));
 }
 
 /**
- * True when a WHERE clause matches every row regardless of data
- * (`1=1`, `true`, `'a'='a'`, `NOT false`, `x OR 1=1`). Such a WHERE is no
- * filter at all, so DELETE/UPDATE rules treat it as missing (ENG-2).
+ * Fail-closed WHERE check (ENG-2). A WHERE counts as a real filter ONLY if it
+ * contains a comparison that ties a column to something other than itself.
+ * We do not try to recognise tautologies: an attacker needs just one shape a
+ * recogniser misses. Instead constants, `id = id`, casts, functions, EXISTS,
+ * `NOT (...)` and any unknown node are treated as "no WHERE" and blocked.
+ * AND is a filter if any branch is; OR only if every branch is.
  */
-export function isTautology(where: unknown): boolean {
-  if (!where) return false;
-  return truthy(evalConst(where)) === true;
+export function isRealFilter(where: unknown): boolean {
+  if (!where || typeof where !== "object") return false;
+  const n = where as Expr;
+  if (n.type !== "binary_expr") return false;
+  const op = (n.operator ?? "").toUpperCase();
+  if (op === "AND") return isRealFilter(n.left) || isRealFilter(n.right);
+  if (op === "OR") return isRealFilter(n.left) && isRealFilter(n.right);
+  return COMPARISONS.has(op) && comparesColumn(n.left, n.right);
 }
 
-/** WHERE that is absent or always true: the statement hits every row. */
-const hitsEveryRow = (s: Statement): boolean => !s.where || isTautology(s.where);
+/** WHERE that is absent or not a real filter: the statement may hit every row. */
+const hitsEveryRow = (s: Statement): boolean => !isRealFilter(s.where);
 
 /** ALTER TABLE with any `DROP [COLUMN] x` sub-action. Drops data irreversibly. */
 const dropsColumn = (s: Statement): boolean =>
   s.type === "alter" && (s.expr ?? []).some((e) => e.action === "drop" && e.resource === "column");
 
 /** Fallback when the parser fails. Errs on the side of blocking. */
-function checkUnparsed(sql: string, r: Policy["rules"]["sql"]): Decision | null {
+function checkUnparsed(sql: string, r: Policy["rules"]["sql"], safe: boolean): Decision | null {
   if (r.block_drop && /\bdrop\s+(table|database|schema)\b/i.test(sql))
     return block("sql.no-drop", "DROP is not allowed");
   // Any ALTER TABLE ... DROP that is not clearly a constraint counts as a column drop.
@@ -141,8 +137,13 @@ function checkUnparsed(sql: string, r: Policy["rules"]["sql"]): Decision | null 
     return block("sql.no-drop-column", "ALTER TABLE ... DROP COLUMN is not allowed");
   if (r.block_truncate && /\btruncate\b/i.test(sql))
     return block("sql.no-truncate", "TRUNCATE is not allowed");
+  if (!safe && /\bdrop\s+index\b/i.test(sql)) return askDropIndex();
   return null;
 }
+
+/** DROP INDEX loses no data but can stall queries: ask unless the target is known non-prod. */
+const askDropIndex = (): Decision =>
+  ask("sql.drop-index-prod", "DROP INDEX on a production or unknown target");
 
 /**
  * Check SQL against `rules.sql`. Returns null when nothing matches.
@@ -151,17 +152,16 @@ function checkUnparsed(sql: string, r: Policy["rules"]["sql"]): Decision | null 
  */
 export function checkSql(sql: string, policy: Policy, target?: string): Decision | null {
   const r = policy.rules.sql;
+  // Only an explicit, non-production target is trusted; a missing target could hide prod.
+  const safe = target !== undefined && !policy.production_targets.includes(target);
   const statements = parse(sql);
-  if (!statements) return checkUnparsed(sql, r);
+  if (!statements) return checkUnparsed(sql, r, safe);
 
-  const prod = target !== undefined && policy.production_targets.includes(target);
   let pending: Decision | null = null;
   for (const s of statements) {
     const type = (s.type ?? "").toLowerCase();
-    // Dropping an index loses no data but can stall production queries: ask there only.
     if (type === "drop" && s.keyword?.toLowerCase() === "index") {
-      if (prod)
-        pending ??= ask("sql.drop-index-prod", `DROP INDEX on production target "${target}"`);
+      if (!safe) pending ??= askDropIndex();
       continue;
     }
     if (r.block_drop && dropsColumn(s))
