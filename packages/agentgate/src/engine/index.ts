@@ -3,8 +3,9 @@
  *
  * Decision order is fixed and documented in docs/engineering/adr/0001:
  *   1. any BLOCK rule wins
- *   2. writes to a production target -> ASK
- *   3. otherwise ALLOW
+ *   2. any ASK rule (e.g. shell.opaque-exec)
+ *   3. writes to a production target -> ASK
+ *   4. otherwise ALLOW
  * The engine is pure: no IO, no network, no LLM.
  */
 import type { Action, Decision, Policy } from "../types.js";
@@ -33,6 +34,9 @@ export function decide(a: Action, policy: Policy, budgetStore?: Map<string, numb
 
   const hit = checks.find((d) => d && d.decision === "block");
   if (hit) return hit;
+  // Checked only after every block rule, so block always beats ask.
+  const ask = checks.find((d) => d && d.decision === "ask");
+  if (ask) return ask;
 
   // ENG-5: production writes need a human.
   if (a.target && policy.production_targets.includes(a.target)) {
