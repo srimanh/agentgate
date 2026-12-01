@@ -138,3 +138,16 @@ describe("Prefixes with options and paths (ENG-3 review)", () => {
     "echo $(date)",
   ])("allows %s", (cmd) => expect(run(action("shell", cmd)).decision).toBe("allow"));
 });
+
+describe("Newlines as separators (PR #48 security review)", () => {
+  it.each([
+    'bash -c "ls\nrm -rf /"',
+    'bash -c "ls\r\nrm -rf /"',
+    "ls\nrm -rf /",
+    'sh -c "echo a\n\nrm -rf /tmp"',
+  ])("blocks %j", (cmd) => expect(run(action("shell", cmd)).decision).toBe("block"));
+
+  it.each(['echo "line1\nline2"', "echo 'a\nrm -rf /'", "ls \\\n  -la"])("allows %j", (cmd) =>
+    expect(run(action("shell", cmd)).decision).toBe("allow"),
+  );
+});

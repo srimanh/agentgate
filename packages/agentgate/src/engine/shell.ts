@@ -91,12 +91,40 @@ function unwrap(c: SimpleCommand): SimpleCommand {
 }
 
 /**
- * Split a command line into simple commands (handles && ; | |& and wrappers).
+ * Treat unquoted newlines as command separators, like a real shell.
+ * shell-quote reads them as whitespace, which would merge `ls\nrm -rf /`
+ * into one harmless-looking command. Newlines inside quotes are kept.
+ */
+export function newlinesToSeparators(cmd: string): string {
+  let out = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (ch === "\\" && quote !== "'" && i + 1 < cmd.length) {
+      // Backslash-newline is a line continuation, not a separator.
+      out += cmd[i + 1] === "\n" ? " " : ch + cmd[i + 1];
+      i++;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "\n" || ch === "\r") {
+      out += " ; ";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * Split a command line into simple commands (handles && ; | |& newlines and wrappers).
  * Pipes and redirects are recorded so we can see when a shell reads hidden input.
  */
 export function parseCommands(cmd: string): SimpleCommand[] {
   const out: SimpleCommand[] = [{ words: [], piped: false }];
-  for (const t of parse(cmd)) {
+  for (const t of parse(newlinesToSeparators(cmd))) {
     if (typeof t === "object" && t !== null && "op" in t) {
       if (t.op === "<<<" || t.op === "<" || t.op === "<(") {
         out[out.length - 1].redirected = true;
