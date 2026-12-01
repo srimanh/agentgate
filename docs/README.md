@@ -4,7 +4,7 @@
 |---|---|---|
 | [`product/`](product/) | [PRD](product/PRD.md): problem, users, requirements, metrics | Everyone |
 | [`engineering/`](engineering/) | [Architecture](engineering/architecture.md) and [decision records](engineering/adr/) | Contributors |
-| [`project/`](project/) | [Task tracker](project/TASKS.md) with links to every issue | Team |
+| [`project/`](project/) | [Task tracker](project/TASKS.md) and [learning plan](project/LEARNING-PLAN.md) | Team |
 
 ## Reading order for new contributors
 
