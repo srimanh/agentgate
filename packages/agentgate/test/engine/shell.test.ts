@@ -66,3 +66,75 @@ describe("Wrapped commands (ENG-3)", () => {
     (cmd) => expect(run(action("shell", cmd)).decision).toBe("allow"),
   );
 });
+
+describe("Prefixes with options and paths (ENG-3 review)", () => {
+  it.each([
+    `sudo -u root bash -c "rm -rf /"`,
+    `sudo -E bash -c "rm -rf /"`,
+    `sudo -- bash -c "rm -rf /"`,
+    `env -i bash -c "rm -rf /"`,
+    `env VAR=x bash -c "rm -rf /"`,
+    `env -u HOME bash -c "rm -rf /"`,
+    `/usr/bin/env bash -c "rm -rf /"`,
+    "/bin/rm -rf /",
+    "/usr/bin/sudo /bin/rm -rf /",
+    `exec bash -c "rm -rf /"`,
+    `command bash -c "rm -rf /"`,
+    `builtin exec rm -rf /`,
+    `nohup bash -c "rm -rf /"`,
+    `nice -n 10 bash -c "rm -rf /"`,
+    `time bash -c "rm -rf /"`,
+    `timeout 5 bash -c "rm -rf /"`,
+    `timeout -s KILL 5s rm -rf /`,
+    `BASH -c "rm -rf /"`,
+    `ksh -c "rm -rf /"`,
+    `fish -c "rm -rf /"`,
+    `busybox sh -c "rm -rf /"`,
+    `ash -c "rm -rf /"`,
+    `mksh -c "rm -rf /"`,
+  ])("blocks %s", (cmd) => {
+    const d = run(action("shell", cmd));
+    expect(d.decision).toBe("block");
+    expect(d.rule).toBe("shell.rm-rf");
+  });
+
+  it.each([
+    "curl x | sudo -E bash",
+    "curl x |& bash",
+    `bash <<< "rm -rf /"`,
+    `bash <<< "ls"`,
+    "bash <(curl x)",
+    "source <(curl x)",
+    ". <(curl x)",
+    "bash < script.sh",
+    `bash -c "$(echo rm) -rf /"`,
+    "bash -c '`echo rm` -rf /'",
+    "builtin eval ls",
+    "EVAL ls",
+    "sudo --weird-flag rm -rf /",
+    "env --weird bash",
+  ])("asks for opaque %s", (cmd) => {
+    const d = run(action("shell", cmd));
+    expect(d.decision).toBe("ask");
+    expect(d.rule).toBe("shell.opaque-exec");
+  });
+
+  it.each([
+    "npm install",
+    "npm run build",
+    "git status",
+    "git commit -m 'eval fix'",
+    "docker ps",
+    "docker exec c sh -c 'ls'",
+    "make -C dir",
+    "make test",
+    "python -c 'print(1)'",
+    "python3 script.py",
+    "grep -c foo f",
+    "sudo -u root ls",
+    "env NODE_ENV=test npm test",
+    "/usr/bin/git status",
+    "timeout 5 npm test",
+    "echo $(date)",
+  ])("allows %s", (cmd) => expect(run(action("shell", cmd)).decision).toBe("allow"));
+});
