@@ -65,8 +65,9 @@ export const found = (v: unknown): string => {
   if (v === null) return "null";
   if (Array.isArray(v)) return `a list of ${v.length}`;
   if (typeof v === "object") return "a mapping";
-  const s = JSON.stringify(v) ?? String(v);
-  return s.length > 24 ? `${s.slice(0, 20)}..."` : s;
+  if (typeof v === "string")
+    return v.length <= 12 ? JSON.stringify(v) : `a string of ${v.length} chars`;
+  return String(v);
 };
 
 const fail = (path: string, expected: string, value: unknown): PolicyError =>

@@ -122,7 +122,7 @@ describe("Policy hardening (review follow-ups)", () => {
 
   it("never echoes long or structured values", async () => {
     const { found } = await import("../src/policy.js");
-    expect(found("sk-live-SECRET1234567890abcdef")).not.toContain("abcdef");
+    expect(found("sk-live-SECRET1234567890abcdef")).toBe("a string of 30 chars");
     expect(found({ a: 1 })).toBe("a mapping");
     expect(found([1, 2])).toBe("a list of 2");
     expect(found(undefined)).toBe("missing");
