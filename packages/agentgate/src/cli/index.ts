@@ -2,7 +2,7 @@
 import { runInit } from "./init.js";
 import { runHook } from "./hook.js";
 import { decide } from "../engine/index.js";
-import { loadPolicy } from "../policy.js";
+import { loadPolicy, PolicyError } from "../policy.js";
 import type { Tool } from "../types.js";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -30,6 +30,7 @@ async function main() {
   }
 }
 main().catch((e) => {
-  console.error(e);
+  // A broken policy is a user error: show the clean message, not a stack trace.
+  console.error(e instanceof PolicyError ? `agentgate: ${e.message}` : e);
   process.exit(1);
 });
