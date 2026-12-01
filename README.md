@@ -87,7 +87,7 @@ npm run test:coverage -w agentgate
 npm run dev -w dashboard         # http://localhost:3000
 ```
 
-Copy `.env.example` to `.env` for the dashboard. Never commit real keys.
+Copy `.env.example` to `apps/dashboard/.env.local` for the dashboard. Never commit real keys. See [docs/engineering/supabase-setup.md](docs/engineering/supabase-setup.md) for Supabase setup.
 
 ## Roadmap
 
