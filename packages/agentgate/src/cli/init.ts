@@ -11,7 +11,7 @@ export function runInit(cwd = process.cwd()): void {
   const yamlPath = join(cwd, "agentgate.yaml");
   if (!existsSync(yamlPath)) {
     copyFileSync(templatePath(), yamlPath);
-    console.log("✓ created agentgate.yaml");
+    console.log("- created agentgate.yaml");
   } else console.log("• agentgate.yaml already exists");
 
   const dir = join(cwd, ".claude");
@@ -27,7 +27,7 @@ export function runInit(cwd = process.cwd()): void {
       hooks: [{ type: "command", command: "npx agentgate hook" }],
     });
     writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
-    console.log("✓ added PreToolUse hook to .claude/settings.json");
+    console.log("- added PreToolUse hook to .claude/settings.json");
   } else console.log("• hook already installed");
   console.log(
     "\nDone. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.",

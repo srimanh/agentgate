@@ -9,8 +9,8 @@ npm run ci
 
 ## Flow
 
-1. Pick an issue assigned to you. Move it to **In progress**.
-2. Branch from `main`: `feat/<STORY-ID>-short-name` (e.g. `feat/ENG-2-delete-where`). Fixes: `fix/...`.
+1. Pick the next issue from your section of [`docs/project/TASKS.md`](docs/project/TASKS.md). Read its acceptance criteria and test plan.
+2. Branch from an up-to-date `main`: `feat/<story-id>-short-name` (e.g. `feat/eng-2-tautological-where`). Fixes: `fix/...`, docs: `docs/...`.
 3. Small commits using [Conventional Commits](https://www.conventionalcommits.org): `feat(engine): block UPDATE without WHERE`.
 4. Run `npm run ci` locally before pushing.
 5. Open a PR with `Closes #<n>`. CI must be green. One approval from a code owner.

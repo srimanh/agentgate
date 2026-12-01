@@ -5,7 +5,7 @@ export default function Home() {
       <h1>AgentGate</h1>
       <p>Live feed of agent actions will appear here (DSH-1).</p>
       <ul>
-        <li>🟢 allow · 🟡 ask · 🔴 block</li>
+        <li>allow / ask / block</li>
       </ul>
     </main>
   );

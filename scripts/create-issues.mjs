@@ -36,6 +36,9 @@ const LABELS = {
   "area: security": ["d93f0b", "Security-sensitive"],
   "type: story": ["ededed", "User story"],
   "type: bug": ["d73a4a", "Bug"],
+  "size: S": ["c2e0c6", "Up to 2 hours"],
+  "size: M": ["fef2c0", "Half a day"],
+  "size: L": ["f9d0c4", "A full day"],
 };
 const MILESTONES = {
   1: [
@@ -57,48 +60,91 @@ const MILESTONES = {
 
 const OWNER_NAMES = { srimanh: "Sriman", ABHISA888: "Abhinivesh", Harsheni10160: "Deva Harsheni" };
 const PRIORITY = {
-  P0: "🔴 P0, must have for the demo",
-  P1: "🟡 P1, should have",
-  P2: "⚪ P2, only if time is left",
+  P0: "P0 (required for showcase)",
+  P1: "P1 (should have)",
+  P2: "P2 (if time allows)",
 };
+const AREA_DOCS = {
+  "area: engine": "packages/agentgate/src/engine",
+  "area: cli": "packages/agentgate/src/cli",
+  "area: api": "apps/dashboard/app/api",
+  "area: slack": "apps/dashboard/app/api/slack",
+  "area: dashboard": "apps/dashboard/app",
+  "area: demo": "docs/product/PRD.md#5-user-journeys",
+  "area: setup": "README.md#development",
+};
+const prdAnchor = () => `https://github.com/${REPO}/blob/main/docs/product/PRD.md#6-requirements`;
 
 const body = (i) => {
   const priority = i.labels.find((l) => /^P\d$/.test(l));
-  return [
-    `> **Owner:** ${OWNER_NAMES[i.owner] ?? i.owner} · **Priority:** ${PRIORITY[priority]} · **Milestone:** ${MILESTONES[i.ms][0]}`,
-    ``,
-    `## 📖 User story`,
-    i.story,
-    ``,
-    `## 🤔 Why this matters`,
-    i.why,
-    ``,
-    `## 🛠️ How to build it`,
-    ...i.steps.map((s, n) => `${n + 1}. ${s}`),
-    ``,
-    `## ✅ Acceptance criteria`,
-    ...i.ac.map((a) => `- [ ] ${a}`),
-    ``,
-    `## 🧪 How to test`,
-    ...i.test.map((t) => `- ${t}`),
-    ``,
-    `## 📁 Files`,
-    ...(i.files.length ? i.files.map((f) => `- \`${f}\``) : ["- _n/a_"]),
-    ``,
-    `## 🔗 Depends on`,
-    i.deps.length
-      ? i.deps.map((d) => `\`${d}\``).join(", ")
-      : "_Nothing, you can start right away._",
-    ``,
-    `## 🏁 Definition of done`,
-    `- [ ] All acceptance criteria checked`,
-    `- [ ] Tests added or updated, \`npm run ci\` is green`,
-    `- [ ] PR says \`Closes #<this issue>\` and is approved by a code owner`,
-    ``,
-    `---`,
-    `<sub>Story \`${i.id}\` · New here? Read [README](../blob/main/README.md) → [architecture](../blob/main/docs/architecture.md) → [user stories](../blob/main/docs/user-stories.md).</sub>`,
-  ].join("\n");
+  const area = i.labels.find((l) => l.startsWith("area: ") && l !== "area: security");
+  const list = (xs, fmt) => xs.map(fmt).join("\n");
+  return `### Summary
+
+${i.story}
+
+### Background
+
+${i.why}
+
+### Scope
+
+${list(i.steps, (s, n) => `${n + 1}. ${s}`)}
+
+### Acceptance criteria
+
+${list(i.ac, (a) => `- [ ] ${a}`)}
+
+### Test plan
+
+${list(i.test, (t) => `- ${t}`)}
+
+### Affected files
+
+${i.files.length ? list(i.files, (f) => `- \`${f}\``) : "- None"}
+
+### Dependencies
+
+${i.deps.length ? list(i.deps, (d) => `- Blocked by \`${d}\``) : "- None. This issue can be started immediately."}
+
+### Details
+
+| | |
+|---|---|
+| Story ID | \`${i.id}\` |
+| Owner | ${OWNER_NAMES[i.owner] ?? i.owner} (@${i.owner}) |
+| Priority | ${PRIORITY[priority]} |
+| Milestone | ${MILESTONES[i.ms][0]} |
+| Area | \`${area?.replace("area: ", "") ?? "n/a"}\` |
+| Estimate | ${i.labels.find((l) => l.startsWith("size: "))?.replace("size: ", "") ?? "n/a"} (S up to 2 h, M half day, L full day) |
+| Requirement | [PRD, section 6](${prdAnchor()}) |
+| Code | ${area && AREA_DOCS[area] ? `\`${AREA_DOCS[area]}\`` : "n/a"} |
+
+### Definition of done
+
+- [ ] All acceptance criteria are met
+- [ ] Tests are added or updated and \`npm run ci\` passes
+- [ ] Documentation is updated where behaviour changed
+- [ ] Pull request references this issue with \`Closes #<number>\` and is approved by a code owner
+
+### Getting started
+
+New to the codebase? Read the [README](https://github.com/${REPO}/blob/main/README.md), the [architecture overview](https://github.com/${REPO}/blob/main/docs/engineering/architecture.md) and [CONTRIBUTING](https://github.com/${REPO}/blob/main/CONTRIBUTING.md). Ask questions as comments on this issue.`;
 };
+
+for (const [name, [color, description]] of Object.entries(LABELS))
+  gh(
+    "label",
+    "create",
+    name,
+    "--repo",
+    REPO,
+    "--color",
+    color,
+    "--description",
+    description,
+    "--force",
+  );
 
 if (ASSIGN_ONLY) {
   const list = JSON.parse(
@@ -120,27 +166,13 @@ if (ASSIGN_ONLY) {
     if (!found || found.assignees.length) continue;
     try {
       gh("issue", "edit", String(found.number), "--repo", REPO, "--add-assignee", i.owner);
-      console.log(`✓ assigned ${i.id} → ${i.owner}`);
+      console.log(`- assigned ${i.id} → ${i.owner}`);
     } catch {
-      console.log(`• ${i.id}: ${i.owner} has not accepted the invite yet`);
+      console.log(`- ${i.id}: ${i.owner} has not accepted the invite yet`);
     }
   }
   process.exit(0);
 }
-
-for (const [name, [color, description]] of Object.entries(LABELS))
-  gh(
-    "label",
-    "create",
-    name,
-    "--repo",
-    REPO,
-    "--color",
-    color,
-    "--description",
-    description,
-    "--force",
-  );
 
 const existingMs = DRY
   ? []
@@ -176,8 +208,24 @@ if (UPDATE) {
   for (const i of issues) {
     const found = list.find((x) => x.title.startsWith(`[${i.id}]`));
     if (!found) continue;
-    gh("issue", "edit", String(found.number), "--repo", REPO, "--body", body(i));
-    console.log(`✓ updated ${i.id} (#${found.number})`);
+    gh(
+      "issue",
+      "edit",
+      String(found.number),
+      "--repo",
+      REPO,
+      "--title",
+      `[${i.id}] ${i.title}`,
+      "--body",
+      body(i),
+      "--add-label",
+      ["type: story", ...i.labels].join(","),
+      "--add-assignee",
+      i.owner,
+      "--milestone",
+      MILESTONES[i.ms][0],
+    );
+    console.log(`- updated ${i.id} (#${found.number})`);
   }
   process.exit(0);
 }
@@ -191,7 +239,7 @@ const existing = DRY
 for (const i of issues) {
   const title = `[${i.id}] ${i.title}`;
   if (existing.includes(title)) {
-    console.log(`• skip ${i.id} (exists)`);
+    console.log(`- skip ${i.id} (exists)`);
     continue;
   }
   gh(
@@ -210,5 +258,5 @@ for (const i of issues) {
     "--label",
     ["type: story", ...i.labels].join(","),
   );
-  console.log(`✓ ${i.id}`);
+  console.log(`- ${i.id}`);
 }

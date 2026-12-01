@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🛡️ AgentGate
+# AgentGate
 
 **A runtime firewall for AI coding agents.**
 Every action is checked _before_ it runs: **allow**, **ask a human**, or **block**.
@@ -36,8 +36,8 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
                              dashboard (live audit log)
 ```
 
-- **Deterministic.** SQL is parsed into an AST; shell commands are tokenised. Rules decide; AI only explains. ([ADR 0001](docs/adr/0001-rules-decide-ai-explains.md))
-- **Fail-safe.** If AgentGate can't decide, it asks a human. It never silently allows. ([ADR 0002](docs/adr/0002-fail-safe.md))
+- **Deterministic.** SQL is parsed into an AST; shell commands are tokenised. Rules decide; AI only explains. ([ADR 0001](docs/engineering/adr/0001-rules-decide-ai-explains.md))
+- **Fail-safe.** If AgentGate can't decide, it asks a human. It never silently allows. ([ADR 0002](docs/engineering/adr/0002-fail-safe.md))
 - **Zero friction.** Safe actions pass in milliseconds. Developers notice nothing.
 
 ## Quick start
@@ -71,8 +71,11 @@ agentgate/
 │   └── test/                unit tests (mirror src/)
 ├── apps/dashboard/          Next.js: dashboard UI, API routes, Slack handlers
 ├── supabase/                database schema and demo seed
-├── docs/                    architecture, ADRs, user stories
-└── scripts/                 project tooling (issue bootstrap)
+├── docs/
+│   ├── product/PRD.md       requirements and user stories
+│   ├── engineering/         architecture and decision records (ADRs)
+│   └── project/TASKS.md     task tracker with links to every issue
+└── scripts/                 backlog source (issues.json) and project tooling
 ```
 
 ## Development
@@ -93,6 +96,10 @@ Copy `.env.example` to `.env` for the dashboard. Never commit real keys.
 - [ ] MCP proxy for database tools
 - [ ] Prompt-injection detection on untrusted content
 - [ ] Cursor and Codex support
+
+## Documentation
+
+Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md).
 
 ## Contributing
 

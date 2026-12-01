@@ -21,4 +21,4 @@ Claude Code ──PreToolUse hook──► agentgate CLI ──► engine.decide
 | Claude Code adapter | `src/cli/hook.ts` | `evaluateHook` pure, `runHook` IO |
 
 **Principles:** pure engine, IO at the edges; decision order block → ask → allow; fail safe.
-See `docs/adr/` for decisions.
+See `docs/engineering/adr/` for decisions.

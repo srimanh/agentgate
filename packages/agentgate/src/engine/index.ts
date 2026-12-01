@@ -1,7 +1,7 @@
 /**
  * Decision engine: the single entry point for every check.
  *
- * Decision order is fixed and documented in docs/adr/0001:
+ * Decision order is fixed and documented in docs/engineering/adr/0001:
  *   1. any BLOCK rule wins
  *   2. writes to a production target -> ASK
  *   3. otherwise ALLOW
