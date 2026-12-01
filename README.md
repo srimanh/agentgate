@@ -101,6 +101,19 @@ Copy `.env.example` to `.env` for the dashboard. Never commit real keys.
 
 Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md).
 
+## Deploy
+
+The AgentGate dashboard is deployed on Vercel.
+
+**Production URL:** https://agentgate-killswitch.vercel.app
+
+- Dashboard: https://agentgate-killswitch.vercel.app
+- Platform: Vercel
+- Framework: Next.js
+- Root Directory: `apps/dashboard`
+
+Production deployments are triggered by merges to `main`. Pull requests generate preview deployments for testing changes before merging.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
