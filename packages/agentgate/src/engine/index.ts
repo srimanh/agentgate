@@ -35,9 +35,9 @@ export function decide(a: Action, policy: Policy, budgetStore?: Map<string, numb
 
   const hit = checks.find((d) => d && d.decision === "block");
   if (hit) return hit;
-  // Checked only after every block rule, so block always beats ask.
-  const ask = checks.find((d) => d && d.decision === "ask");
-  if (ask) return ask;
+  // Rule-specific asks (e.g. sql.drop-index-prod) beat the generic prod approval.
+  const asked = checks.find((d) => d && d.decision === "ask");
+  if (asked) return asked;
 
   // ENG-5: production writes need a human.
   if (a.target && policy.production_targets.includes(a.target)) {
