@@ -17,7 +17,8 @@ import { checkBudget } from "./budget.js";
 
 /**
  * The brain. Deterministic: rules decide, AI only explains (later).
- * Order: block rules first, then production approval, then allow.
+ * Order: any block (from any check) wins, then any ask (e.g. shell.opaque-exec),
+ * then production approval, then allow.
  */
 export function decide(a: Action, policy: Policy, budgetStore?: Map<string, number>): Decision {
   const checks: (Decision | null)[] = [];

@@ -2,45 +2,110 @@
  * Shell rules.
  *
  * Commands are tokenised with shell-quote and split on operators (`&&`, `;`, `|`),
- * so a dangerous command cannot hide behind a harmless one. A leading `sudo`
- * is stripped. Flag patterns like `-rf` also match `-fr` and `-r -f`.
+ * so a dangerous command cannot hide behind a harmless one. Wrappers such as
+ * `sudo -u root`, `env -i`, `timeout 5` and paths like `/bin/rm` are stripped. Flag patterns like `-rf` also match `-fr` and `-r -f`.
  */
 import { parse } from "shell-quote";
 import type { Decision, Policy } from "../types.js";
 
-/** A simple command plus whether its stdin comes from a pipe. */
+/** A simple command plus how its input reaches it. */
 export interface SimpleCommand {
   words: string[];
+  /** stdin comes from a pipe (`|` or `|&`). */
   piped: boolean;
-}
-
-/** Leading wrappers that run the next word as the real command. */
-const PREFIXES = new Set(["sudo", "env"]);
-const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
-/** Nested `bash -c` deeper than this is treated as opaque (fail safe). */
-const MAX_DEPTH = 3;
-
-/** Strip `sudo`, `env`, `VAR=x` and paths like `/bin/sh` so rules see the real command. */
-function unwrap(words: string[]): string[] {
-  let w = words;
-  while (w.length && (PREFIXES.has(w[0]) || /^[A-Za-z_]\w*=/.test(w[0]))) w = w.slice(1);
-  if (w.length && w[0].includes("/") && SHELLS.has(w[0].split("/").pop() ?? ""))
-    w = [w[0].split("/").pop() as string, ...w.slice(1)];
-  return w;
+  /** stdin or args come from `<<<`, `<` or `<(...)`: content we may not see. */
+  redirected?: boolean;
+  /** Set when a wrapper had flags we do not understand (fail safe -> ask). */
+  unknownWrapper?: string;
 }
 
 /**
- * Split a command line into simple commands (handles && ; | and sudo).
- * Operators are kept as `piped` so we can see when stdin is fed into a shell.
+ * Wrappers that run a later word as the real command. For each: flags that take
+ * a value, flags that do not, and how many positional words to skip (timeout's
+ * duration). Unknown flags are treated as opaque instead of guessed.
+ */
+interface Wrapper {
+  argFlags: string[];
+  flags: string[];
+  positional?: number;
+  /** Flags that turn the wrapper into a lookup, e.g. `command -v rm`: stop unwrapping. */
+  stop?: string[];
+}
+const WRAPPERS: Record<string, Wrapper> = {
+  sudo: {
+    argFlags: ["-u", "-g", "-h", "-p", "-C", "-U", "-r", "-t", "-D", "-R", "-T"],
+    flags: ["-E", "-H", "-n", "-S", "-i", "-s", "-b", "-P", "-A", "-k", "-K"],
+  },
+  env: { argFlags: ["-u", "-C"], flags: ["-i", "-0", "-v", "-"] },
+  exec: { argFlags: ["-a"], flags: ["-c", "-l"] },
+  command: { argFlags: [], flags: ["-p"], stop: ["-v", "-V"] },
+  builtin: { argFlags: [], flags: [] },
+  nohup: { argFlags: [], flags: [] },
+  nice: { argFlags: ["-n"], flags: [] },
+  time: { argFlags: [], flags: ["-p"] },
+  timeout: {
+    argFlags: ["-s", "-k"],
+    flags: ["-v", "--foreground", "--preserve-status"],
+    positional: 1,
+  },
+  busybox: { argFlags: [], flags: [] },
+};
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish"]);
+/** Builtins that run a file in the current shell. */
+const SOURCERS = new Set(["source", "."]);
+/** Nested `bash -c` deeper than this is treated as opaque (fail safe). */
+const MAX_DEPTH = 3;
+
+/** `/usr/bin/BASH` -> `bash`, so paths and case cannot dodge a rule. */
+const normalize = (w: string): string => (w.split("/").pop() || w).toLowerCase();
+
+/** Skip a wrapper's own options; returns index of the wrapped command, or -1 if unknown flag. */
+function skipWrapperArgs(words: string[], spec: Wrapper): number {
+  let i = 1;
+  while (i < words.length && words[i].startsWith("-")) {
+    const f = words[i];
+    if (f === "--") return i + 1;
+    if (spec.argFlags.includes(f)) i += 2;
+    else if (spec.flags.includes(f) || /^-n?-?\d+$/.test(f)) i += 1;
+    else return -1;
+  }
+  return i + (spec.positional ?? 0);
+}
+
+/**
+ * Strip wrappers (`sudo -u root`, `env -i X=1`, `timeout 5`, `/usr/bin/env` ...)
+ * and normalise word0 so rules see the real command.
+ */
+function unwrap(c: SimpleCommand): SimpleCommand {
+  let w = c.words;
+  for (;;) {
+    while (w.length && /^[A-Za-z_]\w*=/.test(w[0])) w = w.slice(1);
+    if (!w.length) return { ...c, words: w };
+    w = [normalize(w[0]), ...w.slice(1)];
+    const spec = WRAPPERS[w[0]];
+    if (!spec || w.slice(1).some((x) => spec.stop?.includes(x))) return { ...c, words: w };
+    const next = skipWrapperArgs(w, spec);
+    if (next < 0) return { ...c, words: w, unknownWrapper: w[0] };
+    w = w.slice(next);
+  }
+}
+
+/**
+ * Split a command line into simple commands (handles && ; | |& and wrappers).
+ * Pipes and redirects are recorded so we can see when a shell reads hidden input.
  */
 export function parseCommands(cmd: string): SimpleCommand[] {
   const out: SimpleCommand[] = [{ words: [], piped: false }];
   for (const t of parse(cmd)) {
-    if (typeof t === "object" && t !== null && "op" in t)
-      out.push({ words: [], piped: t.op === "|" });
-    else if (typeof t === "string") out[out.length - 1].words.push(t);
+    if (typeof t === "object" && t !== null && "op" in t) {
+      if (t.op === "<<<" || t.op === "<" || t.op === "<(") {
+        out[out.length - 1].redirected = true;
+        if (t.op !== "<(") continue;
+      }
+      out.push({ words: [], piped: t.op === "|" || t.op === "|&" });
+    } else if (typeof t === "string") out[out.length - 1].words.push(t);
   }
-  return out.map((c) => ({ ...c, words: unwrap(c.words) })).filter((c) => c.words.length > 0);
+  return out.map(unwrap).filter((c) => c.words.length > 0);
 }
 
 /** Backwards-compatible word lists. */
@@ -56,13 +121,22 @@ function inlineScript(words: string[]): string | undefined {
   return words.slice(flagIdx + 1).find((w) => !w.startsWith("-")) ?? "";
 }
 
-/** `eval`, or a shell reading its script from a pipe: we cannot see what runs. */
-function isOpaque(c: SimpleCommand): boolean {
-  if (c.words[0] === "eval") return true;
-  if (!c.piped || !SHELLS.has(c.words[0])) return false;
+/** Why this command runs code we cannot inspect, or undefined if it does not. */
+function opaqueReason(c: SimpleCommand): string | undefined {
+  const name = c.words[0];
+  if (c.unknownWrapper) return `"${c.unknownWrapper}" has options we do not understand`;
+  if (name === "eval") return `"eval" runs code we cannot inspect`;
+  const reader = SHELLS.has(name) || SOURCERS.has(name);
+  if (reader && c.redirected) return `"${name}" reads a script from a redirect`;
+  if (!c.piped || !SHELLS.has(name)) return undefined;
   const args = c.words.slice(1);
-  return args.includes("-s") || args.every((w) => w.startsWith("-"));
+  if (args.includes("-s") || args.every((w) => w.startsWith("-")))
+    return `"${name}" runs code we cannot inspect`;
+  return undefined;
 }
+
+/** `$(...)` or backticks in an inline script: the real command is only known at run time. */
+const hasSubstitution = (s: string): boolean => /\$\(|`/.test(s);
 
 const opaque = (reason: string): Decision => ({
   decision: "ask",
@@ -113,12 +187,11 @@ export function checkShell(cmd: string, policy: Policy, depth = 0): Decision | n
     const block = blockRule(c.words, policy);
     if (block) return block;
     const inner = inlineScript(c.words);
-    const d =
-      inner !== undefined
-        ? checkShell(inner, policy, depth + 1)
-        : isOpaque(c)
-          ? opaque(`"${c.words[0]}" runs code we cannot inspect`)
-          : null;
+    const why = opaqueReason(c);
+    let d = inner !== undefined ? checkShell(inner, policy, depth + 1) : null;
+    if (d?.decision !== "block" && inner !== undefined && hasSubstitution(inner))
+      d = opaque(`"${c.words[0]} -c" script uses command substitution`);
+    d ??= why ? opaque(why) : null;
     if (d?.decision === "block") return d;
     ask ??= d;
   }
