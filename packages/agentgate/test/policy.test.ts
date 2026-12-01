@@ -109,3 +109,24 @@ describe("Policy errors (ENG-6)", () => {
     expect(e.message).toMatch(/^agentgate\.yaml:\d+:\d+ invalid YAML/);
   });
 });
+
+describe("Policy hardening (review follow-ups)", () => {
+  it("rejects non-finite timeout", async () => {
+    const { validatePolicy } = await import("../src/policy.js");
+    for (const t of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const bad = structuredClone(policy) as unknown as { approval: { timeout_seconds: number } };
+      bad.approval.timeout_seconds = t;
+      expect(() => validatePolicy(bad)).toThrow(/timeout_seconds/);
+    }
+  });
+
+  it("never echoes long or structured values", async () => {
+    const { found } = await import("../src/policy.js");
+    expect(found("sk-live-SECRET1234567890abcdef")).not.toContain("abcdef");
+    expect(found({ a: 1 })).toBe("a mapping");
+    expect(found([1, 2])).toBe("a list of 2");
+    expect(found(undefined)).toBe("missing");
+    expect(found(null)).toBe("null");
+    expect(found("yes")).toBe('"yes"');
+  });
+});

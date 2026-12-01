@@ -55,8 +55,19 @@ const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const isStrArr = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
-/** Show what we actually found, so the user sees why it was rejected. */
-const found = (v: unknown): string => (v === undefined ? "missing" : JSON.stringify(v));
+/**
+ * Describe what we found without echoing large or sensitive values: the message
+ * reaches the agent and the dashboard, so scalars are truncated and
+ * collections are summarised by type only.
+ */
+export const found = (v: unknown): string => {
+  if (v === undefined) return "missing";
+  if (v === null) return "null";
+  if (Array.isArray(v)) return `a list of ${v.length}`;
+  if (typeof v === "object") return "a mapping";
+  const s = JSON.stringify(v) ?? String(v);
+  return s.length > 24 ? `${s.slice(0, 20)}..."` : s;
+};
 
 const fail = (path: string, expected: string, value: unknown): PolicyError =>
   new PolicyError(path, `must be ${expected} (got ${found(value)})`);
@@ -81,7 +92,7 @@ export function validatePolicy(raw: unknown): Policy {
   if (!isStrArr(p.production_targets))
     throw fail("production_targets", "a list of strings", p.production_targets);
   const timeout = p.approval?.timeout_seconds;
-  if (typeof timeout !== "number" || timeout <= 0)
+  if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0)
     throw fail("approval.timeout_seconds", "a positive number", timeout);
   for (const k of SQL_KEYS) {
     const v = p.rules?.sql?.[k];
@@ -116,7 +127,7 @@ function offsetOf(doc: Document, path: string): number {
 export function loadPolicy(cwd = process.cwd()): Policy {
   const local = join(cwd, "agentgate.yaml");
   const file = existsSync(local) ? local : templatePath();
-  const name = existsSync(local) ? "agentgate.yaml" : file;
+  const name = existsSync(local) ? "agentgate.yaml" : "<built-in template>";
   const lineCounter = new LineCounter();
   const doc = parseDocument(readFileSync(file, "utf8"), { lineCounter });
   const pos = (offset: number): Position => ({ file: name, ...lineCounter.linePos(offset) });
@@ -126,8 +137,15 @@ export function loadPolicy(cwd = process.cwd()): Policy {
     const msg = (syntax.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:?$/, "");
     throw new PolicyError("", `invalid YAML: ${msg}`, pos(syntax.pos[0]));
   }
+  let raw: unknown;
   try {
-    return validatePolicy(doc.toJS());
+    // Alias expansion is bounded by yaml; turn its errors into a clean PolicyError.
+    raw = doc.toJS({ maxAliasCount: 100 });
+  } catch (e) {
+    throw new PolicyError("", `invalid YAML: ${(e as Error).message}`, pos(0));
+  }
+  try {
+    return validatePolicy(raw);
   } catch (e) {
     if (e instanceof PolicyError) throw e.at(pos(offsetOf(doc, e.path)));
     throw e;
