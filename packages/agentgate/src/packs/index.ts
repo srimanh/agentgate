@@ -4,7 +4,8 @@
 import type { Action, Decision, Policy } from "../types.js";
 import { inlineScript, parseCommands, type SimpleCommand } from "../engine/shell.js";
 import { corePack } from "./core.js";
-import type { CommandMatcher, FlagSpec, Pack, PackRule } from "./types.js";
+import { COMMAND_SPECS, type CommandSpec } from "./commands.js";
+import type { CommandMatcher, FlagSpec, Pack, PackRule, ParsedCommand } from "./types.js";
 
 export type * from "./types.js";
 
@@ -23,21 +24,50 @@ export const getPack = (id: string): Pack | undefined => PACKS.find((p) => p.id 
 export const enabledPacks = (policy: Policy): readonly string[] =>
   (policy as Policy & { packs?: string[] }).packs ?? DEFAULT_PACKS;
 
-/** Flags and plain args, honouring `--` (everything after it is an argument). */
-function splitArgs(words: string[]): { flags: string[]; args: string[] } {
-  const flags: string[] = [];
-  const args: string[] = [];
-  let end = false;
-  for (const w of words.slice(1)) {
-    if (!end && w === "--") end = true;
-    else if (!end && w.startsWith("-") && w.length > 1) flags.push(w);
-    else args.push(w);
-  }
-  return { flags, args };
+/** Option name without an attached `=value` (`--git-dir=.git` -> `--git-dir`). */
+const optName = (w: string): string => (w.startsWith("--") ? w.split("=")[0] : w);
+
+/**
+ * GNU getopt_long semantics: `--rec` means `--recursive` when it is a prefix of
+ * exactly one known long option. Ambiguous or unknown prefixes are left as typed.
+ */
+export function expandLong(flag: string, known: readonly string[]): string {
+  const name = optName(flag);
+  if (!name.startsWith("--") || name === "--" || known.includes(name)) return name;
+  const hits = known.filter((k) => k.startsWith(name));
+  return hits.length === 1 ? hits[0] : name;
 }
 
-/** `-r` also matches clustered short flags like `-rf`; longer flags match exactly. */
-function hasFlag(flags: string[], spec: FlagSpec): boolean {
+/**
+ * Read a simple command the way the tool would: lower-cased name (case-insensitive
+ * filesystems run `RM` as `rm`), global options and their values skipped before the
+ * subcommand, `--` ends options, long-option prefixes expanded.
+ */
+export function parseForMatch(words: string[], wantSub: boolean): ParsedCommand & { sub?: string } {
+  const name = words[0].toLowerCase();
+  const spec: CommandSpec = COMMAND_SPECS[name] ?? {};
+  const globals = spec.globalOptsWithValue ?? [];
+  const raw: string[] = [];
+  const args: string[] = [];
+  let sub: string | undefined;
+  let end = false;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (!end && w === "--") end = true;
+    else if (!end && w.startsWith("-") && w.length > 1) {
+      raw.push(w);
+      // A value-taking global option before the subcommand eats the next word.
+      if (wantSub && sub === undefined && globals.includes(w)) i++;
+    } else if (wantSub && sub === undefined) sub = w;
+    else args.push(w);
+  }
+  const known = (sub !== undefined ? spec.subcommands?.[sub] : undefined) ?? spec.longOptions ?? [];
+  const flags = raw.map((f) => expandLong(f, known));
+  return { words: [name, ...words.slice(1)], flags, args, sub };
+}
+
+/** `-r` also matches clustered short flags like `-rf`; longer flags match exactly (after expansion). */
+export function hasFlag(flags: string[], spec: FlagSpec): boolean {
   return [spec].flat().some((f) => {
     if (flags.includes(f)) return true;
     return /^-[a-zA-Z]$/.test(f) && flags.some((w) => /^-[a-zA-Z]+$/.test(w) && w.includes(f[1]));
@@ -45,16 +75,13 @@ function hasFlag(flags: string[], spec: FlagSpec): boolean {
 }
 
 function commandMatches(m: CommandMatcher, c: SimpleCommand): boolean {
-  if (c.words[0] !== m.command) return false;
-  const { flags, args } = splitArgs(c.words);
-  let rest = args;
-  if (m.subcommand !== undefined) {
-    if (args[0] !== m.subcommand) return false;
-    rest = args.slice(1);
-  }
-  if (m.flagsAll && !m.flagsAll.every((s) => hasFlag(flags, s))) return false;
-  if (m.flagsAny && !m.flagsAny.some((s) => hasFlag(flags, s))) return false;
-  if (m.argsRegex && !rest.some((a) => m.argsRegex!.test(a))) return false;
+  if (c.words[0].toLowerCase() !== m.command) return false;
+  const p = parseForMatch(c.words, m.subcommand !== undefined);
+  if (m.subcommand !== undefined && p.sub !== m.subcommand) return false;
+  if (m.flagsAll && !m.flagsAll.every((s) => hasFlag(p.flags, s))) return false;
+  if (m.flagsAny && !m.flagsAny.some((s) => hasFlag(p.flags, s))) return false;
+  if (m.argsRegex && !p.args.some((a) => m.argsRegex!.test(a))) return false;
+  if (m.where && !m.where(p)) return false;
   return true;
 }
 
@@ -85,16 +112,16 @@ export interface PackHit {
 /** First matching rule, preferring block over ask across all enabled packs. */
 export function findPackHit(a: Action, packIds: readonly string[]): PackHit | null {
   let ask: PackHit | null = null;
-  for (const id of packIds) {
-    const pack = getPack(id);
-    for (const rule of pack?.rules ?? []) {
+  const packs = packIds.map(getPack).filter((p): p is Pack => p !== undefined);
+  for (const pack of packs) {
+    for (const rule of pack.rules) {
       if (!ruleMatches(rule, a)) continue;
       const hit: PackHit = {
-        pack: pack!,
+        pack,
         rule,
         decision: {
           decision: rule.decision,
-          rule: `pack.${pack!.id}.${rule.id}`,
+          rule: `pack.${pack.id}.${rule.id}`,
           reason: rule.reason,
           risk: rule.risk,
         },

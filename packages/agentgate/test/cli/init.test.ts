@@ -49,7 +49,7 @@ describe("agentgate init (CLI-1)", () => {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("initializes a fresh repo with the default template and valid PreToolUse hook", () => {
+  it("initializes a fresh repo with the default template and valid PreToolUse hook timeout", () => {
     const dir = makeTempRepo();
     runInit(dir);
 
@@ -66,7 +66,7 @@ describe("agentgate init (CLI-1)", () => {
         PreToolUse: [
           {
             matcher: "*",
-            hooks: [{ type: "command", command: "npx agentgate hook" }],
+            hooks: [{ type: "command", command: "npx agentgate hook", timeout: 130 }],
           },
         ],
       },
@@ -81,6 +81,7 @@ describe("agentgate init (CLI-1)", () => {
     expect(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).toBe(firstSettings);
     const settings = JSON.parse(firstSettings);
     expect(settings.hooks.PreToolUse).toHaveLength(1);
+    expect(settings.hooks.PreToolUse[0].hooks[0].timeout).toBe(130);
   });
 
   it("preserves custom agentgate.yaml, unrelated settings, and existing PreToolUse hooks", () => {
@@ -93,6 +94,8 @@ describe("agentgate init (CLI-1)", () => {
       JSON.stringify(
         {
           theme: "dark",
+          model: "claude-sonnet",
+          permissions: { allow: ["Bash(git status)"] },
           hooks: {
             PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "prettier" }] }],
             PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo audit" }] }],
@@ -108,11 +111,233 @@ describe("agentgate init (CLI-1)", () => {
     expect(readFileSync(join(dir, "agentgate.yaml"), "utf8")).toBe(customYaml);
     const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
     expect(settings.theme).toBe("dark");
+    expect(settings.model).toBe("claude-sonnet");
+    expect(settings.permissions).toEqual({ allow: ["Bash(git status)"] });
     expect(settings.hooks.PostToolUse).toHaveLength(1);
     expect(settings.hooks.PreToolUse).toHaveLength(2);
-    expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe("echo audit");
-    expect(settings.hooks.PreToolUse[1].hooks[0].command).toBe("npx agentgate hook");
+    expect(settings.hooks.PreToolUse[0].hooks[0]).toEqual({
+      type: "command",
+      command: "echo audit",
+    });
+    expect(settings.hooks.PreToolUse[1].hooks[0]).toEqual({
+      type: "command",
+      command: "npx agentgate hook",
+      timeout: 130,
+    });
   });
+
+  it.each([
+    [30, 40],
+    [300, 310],
+    [900, 910],
+    [120.4, 131],
+  ])(
+    "derives hook timeout (%s -> %s) from custom approval.timeout_seconds",
+    (rawTimeout, expectedTimeout) => {
+      const dir = makeTempRepo();
+      const customYaml = `version: 1\nproject: custom\napproval:\n  timeout_seconds: ${rawTimeout}\n`;
+      writeFileSync(join(dir, "agentgate.yaml"), customYaml);
+
+      runInit(dir);
+
+      expect(readFileSync(join(dir, "agentgate.yaml"), "utf8")).toBe(customYaml);
+      const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
+      expect(settings.hooks.PreToolUse[0].hooks[0].timeout).toBe(expectedTimeout);
+    },
+  );
+
+  it("falls back to default timeout when approval or timeout_seconds is omitted", () => {
+    const dirNoApproval = makeTempRepo();
+    writeFileSync(join(dirNoApproval, "agentgate.yaml"), "version: 1\nproject: minimal\n");
+    runInit(dirNoApproval);
+    const s1 = JSON.parse(readFileSync(join(dirNoApproval, ".claude", "settings.json"), "utf8"));
+    expect(s1.hooks.PreToolUse[0].hooks[0].timeout).toBe(130);
+
+    const dirEmptyApproval = makeTempRepo();
+    writeFileSync(
+      join(dirEmptyApproval, "agentgate.yaml"),
+      "version: 1\nproject: minimal\napproval: {}\n",
+    );
+    runInit(dirEmptyApproval);
+    const s2 = JSON.parse(readFileSync(join(dirEmptyApproval, ".claude", "settings.json"), "utf8"));
+    expect(s2.hooks.PreToolUse[0].hooks[0].timeout).toBe(130);
+  });
+
+  it.each([
+    ["missing timeout", undefined, 130, true],
+    ["insufficient timeout 60", 60, 130, true],
+    ["invalid string timeout", "60", 130, true],
+    ["invalid non-positive timeout", 0, 130, true],
+    ["invalid float timeout", 120.5, 130, true],
+    ["equal timeout 130", 130, 130, false],
+    ["larger timeout 1200", 1200, 1200, false],
+  ])(
+    "migrates existing AgentGate hook idempotently (%s)",
+    (_label, initialTimeout, expectedTimeout, expectWrite) => {
+      const dir = makeTempRepo();
+      mkdirSync(join(dir, ".claude"), { recursive: true });
+      const settingsPath = join(dir, ".claude", "settings.json");
+      const hookEntry: Record<string, unknown> = {
+        type: "command",
+        command: "npx agentgate hook",
+        statusMessage: "Checking AgentGate policy",
+      };
+      if (initialTimeout !== undefined) hookEntry.timeout = initialTimeout;
+
+      const raw = JSON.stringify(
+        {
+          hooks: {
+            PreToolUse: [{ matcher: "Bash|Write", hooks: [hookEntry] }],
+          },
+        },
+        null,
+        2,
+      );
+      writeFileSync(settingsPath, raw);
+
+      runInit(dir);
+
+      const afterRaw = readFileSync(settingsPath, "utf8");
+      if (!expectWrite) {
+        expect(afterRaw).toBe(raw);
+      }
+      const parsed = JSON.parse(afterRaw);
+      expect(parsed.hooks.PreToolUse).toHaveLength(1);
+      expect(parsed.hooks.PreToolUse[0].matcher).toBe("Bash|Write");
+      expect(parsed.hooks.PreToolUse[0].hooks[0]).toEqual({
+        type: "command",
+        command: "npx agentgate hook",
+        statusMessage: "Checking AgentGate policy",
+        timeout: expectedTimeout,
+      });
+
+      // Second init is byte-for-byte idempotent.
+      const secondBefore = readFileSync(settingsPath, "utf8");
+      runInit(dir);
+      expect(readFileSync(settingsPath, "utf8")).toBe(secondBefore);
+    },
+  );
+
+  it("upgrades existing hook on policy increase and preserves larger timeout on decrease", () => {
+    const dir = makeTempRepo();
+    writeFileSync(
+      join(dir, "agentgate.yaml"),
+      "version: 1\nproject: dynamic\napproval:\n  timeout_seconds: 120\n",
+    );
+    runInit(dir);
+    expect(
+      JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).hooks.PreToolUse[0]
+        .hooks[0].timeout,
+    ).toBe(130);
+
+    // Increase policy timeout -> existing hook upgrades to 310.
+    writeFileSync(
+      join(dir, "agentgate.yaml"),
+      "version: 1\nproject: dynamic\napproval:\n  timeout_seconds: 300\n",
+    );
+    runInit(dir);
+    expect(
+      JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).hooks.PreToolUse[0]
+        .hooks[0].timeout,
+    ).toBe(310);
+
+    // Decrease policy timeout -> larger existing timeout (310) is preserved.
+    writeFileSync(
+      join(dir, "agentgate.yaml"),
+      "version: 1\nproject: dynamic\napproval:\n  timeout_seconds: 30\n",
+    );
+    runInit(dir);
+    expect(
+      JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).hooks.PreToolUse[0]
+        .hooks[0].timeout,
+    ).toBe(310);
+  });
+
+  it("migrates multiple AgentGate hooks while leaving false-positive and non-command hooks untouched", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify(
+        {
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: "Bash",
+                hooks: [
+                  { type: "command", command: "npx --no-install agentgate hook", timeout: 60 },
+                  { type: "command", command: 'echo "agentgate hook"' },
+                  { type: "prompt", command: "npx agentgate hook", prompt: "check" },
+                ],
+              },
+              {
+                matcher: "*",
+                hooks: [
+                  { type: "command", command: "agentgate", args: ["hook"] },
+                  { type: "command", command: "grep agentgate hook README.md", timeout: 15 },
+                ],
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    runInit(dir);
+
+    const parsed = JSON.parse(readFileSync(settingsPath, "utf8"));
+    expect(parsed.hooks.PreToolUse).toHaveLength(2);
+    expect(parsed.hooks.PreToolUse[0].hooks).toEqual([
+      { type: "command", command: "npx --no-install agentgate hook", timeout: 130 },
+      { type: "command", command: 'echo "agentgate hook"' },
+      { type: "prompt", command: "npx agentgate hook", prompt: "check" },
+    ]);
+    expect(parsed.hooks.PreToolUse[1].hooks).toEqual([
+      { type: "command", command: "agentgate", args: ["hook"], timeout: 130 },
+      { type: "command", command: "grep agentgate hook README.md", timeout: 15 },
+    ]);
+  });
+
+  it.each([
+    ["malformed YAML syntax", "project: [unclosed SECRET_TOKEN\n"],
+    ["excessive YAML aliases", "a: &a [1, 2]\nb: *a\nc: *a\n".repeat(40)],
+    ["non-object YAML root", "- just-a-list\n"],
+    ["empty YAML root", "# only comments\n"],
+    ["null approval section", "version: 1\napproval: null\n"],
+    ["array approval section", "version: 1\napproval: [120]\n"],
+    ["string timeout_seconds", 'version: 1\napproval:\n  timeout_seconds: "120" SECRET_TOKEN\n'],
+    ["boolean timeout_seconds", "version: 1\napproval:\n  timeout_seconds: true\n"],
+    ["null timeout_seconds", "version: 1\napproval:\n  timeout_seconds: null\n"],
+    ["zero timeout_seconds", "version: 1\napproval:\n  timeout_seconds: 0\n"],
+    ["negative timeout_seconds", "version: 1\napproval:\n  timeout_seconds: -5\n"],
+    ["non-finite timeout_seconds", "version: 1\napproval:\n  timeout_seconds: .inf\n"],
+    [
+      "unsafe max integer timeout_seconds",
+      "version: 1\napproval:\n  timeout_seconds: 9007199254740991\n",
+    ],
+    ["extreme float timeout_seconds", "version: 1\napproval:\n  timeout_seconds: 1e308\n"],
+  ])(
+    "rejects invalid agentgate.yaml (%s) without writing settings or leaking YAML",
+    (_label, rawYaml) => {
+      const dir = makeTempRepo();
+      writeFileSync(join(dir, "agentgate.yaml"), rawYaml);
+
+      let thrown: unknown;
+      try {
+        runInit(dir);
+      } catch (e) {
+        thrown = e;
+      }
+
+      expect(thrown).toBeInstanceOf(InitError);
+      expect((thrown as Error).message).not.toContain("SECRET_TOKEN");
+      expect(existsSync(join(dir, ".claude", "settings.json"))).toBe(false);
+      expect(readFileSync(join(dir, "agentgate.yaml"), "utf8")).toBe(rawYaml);
+    },
+  );
 
   it.each([
     ["malformed JSON", "{broken json SECRET_TOKEN"],
@@ -156,6 +381,48 @@ describe("agentgate init (CLI-1)", () => {
     expect(res.stderr).not.toContain("SyntaxError");
     expect(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).toBe(raw);
     expect(existsSync(join(dir, "agentgate.yaml"))).toBe(false);
+  });
+
+  it("built CLI exits non-zero with sanitized stderr on invalid approval timeout without creating settings", () => {
+    const dir = makeTempRepo();
+    const rawYaml = 'version: 1\napproval:\n  timeout_seconds: "SECRET_BAD"\n';
+    writeFileSync(join(dir, "agentgate.yaml"), rawYaml);
+
+    const res = runBuiltCli(dir, ["init"]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('agentgate: agentgate.yaml: "approval.timeout_seconds"');
+    expect(res.stderr).not.toContain("SECRET_BAD");
+    expect(existsSync(join(dir, ".claude", "settings.json"))).toBe(false);
+    expect(readFileSync(join(dir, "agentgate.yaml"), "utf8")).toBe(rawYaml);
+  });
+
+  it("built CLI configures custom timeout, migrates existing settings, and stays idempotent", () => {
+    const dir = makeTempRepo();
+    writeFileSync(
+      join(dir, "agentgate.yaml"),
+      "version: 1\nproject: cli-built\napproval:\n  timeout_seconds: 300\n",
+    );
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            { matcher: "*", hooks: [{ type: "command", command: "npx agentgate hook" }] },
+          ],
+        },
+      }),
+    );
+
+    const first = runBuiltCli(dir, ["init"]);
+    expect(first.status).toBe(0);
+    const afterFirst = readFileSync(settingsPath, "utf8");
+    expect(JSON.parse(afterFirst).hooks.PreToolUse[0].hooks[0].timeout).toBe(310);
+
+    const second = runBuiltCli(dir, ["init"]);
+    expect(second.status).toBe(0);
+    expect(readFileSync(settingsPath, "utf8")).toBe(afterFirst);
   });
 
   it("built CLI runs init and handles simulated PreToolUse payloads end to end", () => {
