@@ -112,8 +112,18 @@ describe("explainAction", () => {
     expect(e.decision.rule).toBe("shell.rm-rf");
     expect(e.pack).toBeUndefined();
     expect(e.rule).toBe("shell.rm-rf");
-    expect(e.saferAlternative).toBeUndefined();
+    expect(e.saferAlternative).toMatch(/trash/);
   });
+});
+
+it("gives built-in SQL rules a safer alternative", () => {
+  expect(explainAction(action("sql", "DROP TABLE users"), policy).saferAlternative).toMatch(
+    /archive/,
+  );
+  expect(explainAction(action("sql", "DELETE FROM users"), policy).saferAlternative).toMatch(
+    /WHERE/,
+  );
+  expect(explainAction(action("shell", "ls"), policy).saferAlternative).toBeUndefined();
 });
 
 describe("Decision equivalence (packs on vs off)", () => {
