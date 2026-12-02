@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { handleSlackAction } from "@/lib/slack-actions";
 
 // SLK-2: Slack calls this when Approve/Deny is clicked.
-// TODO(SLK-2): verify signature with SLACK_SIGNING_SECRET, update `approvals`, update message (SLK-4).
-export async function POST() {
-  return NextResponse.json({ ok: true });
+// TODO(SLK-4): update Slack message after recording the decision.
+export const runtime = "nodejs";
+
+export async function POST(req: Request) {
+  return handleSlackAction(req);
 }
