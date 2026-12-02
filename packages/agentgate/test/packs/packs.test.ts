@@ -154,3 +154,41 @@ describe("Decision equivalence (packs on vs off)", () => {
     expect(decide(a, policy, new Map())).toEqual(decide(a, noPacks, new Map()));
   });
 });
+
+describe("Matcher: review fixes (PR #91)", () => {
+  it.each([
+    ["git -C . push origin +main", "pack.core.git-push-plus-refspec"],
+    ["git -c x=y push origin +main", "pack.core.git-push-plus-refspec"],
+    ["git --git-dir=.git push origin +main", "pack.core.git-push-plus-refspec"],
+    ["git --git-dir .git --work-tree . push origin +main", "pack.core.git-push-plus-refspec"],
+    ["rm --rec --force x", "pack.core.rm-recursive-force"],
+    ["rm --recursiv --forc x", "pack.core.rm-recursive-force"],
+    ["RM -R -f x", "pack.core.rm-recursive-force"],
+    ["git push --force-with-lease", "pack.core.git-push-force-with-lease"],
+    ["git push --force-w origin main", "pack.core.git-push-force-with-lease"],
+    ["git push --mirror", "pack.core.git-push-mirror"],
+    ["git push origin :main", "pack.core.git-push-delete"],
+    ["git push --delete origin main", "pack.core.git-push-delete"],
+    ["git -C . push -d origin main", "pack.core.git-push-delete"],
+    ["find . -exec rm {} ;", "pack.core.find-exec-rm"],
+    ["find . -execdir /bin/rm -f {} +", "pack.core.find-exec-rm"],
+  ])("blocks %s", (cmd, rule) => {
+    const d = run(action("shell", cmd));
+    expect(d.decision).toBe("block");
+    expect(d.rule).toBe(rule);
+  });
+  it.each([
+    "git -C . push origin main",
+    "git -c push.default=x push origin main",
+    "git push origin main:main",
+    "find . -exec grep rm {} ;",
+    "rm --recursive x",
+  ])("allows %s", (cmd) => expect(run(action("shell", cmd)).decision).toBe("allow"));
+  it("ambiguous long-flag prefix stays unmatched", () => {
+    const rule = getPack("core")!.rules.find((r) => r.id === "git-push-force-with-lease")!;
+    // --force- is a prefix of both --force-with-lease and --force-if-includes.
+    expect(ruleMatches(rule, action("shell", "git push --force- origin main"))).toBe(false);
+  });
+  it("single-dash long options (find) match exactly", () =>
+    expect(run(action("shell", "find . -del")).decision).toBe("allow"));
+});

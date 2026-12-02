@@ -170,3 +170,24 @@ describe("Production targets from MCP server names (ENG-5)", () => {
       evaluateHook(bash(`psql -h prod-db2 -c "${W}"`), prodPolicy(["prod-db"])).action?.target,
     ).toBeUndefined());
 });
+
+describe("Hook fails safe on a throwing pack matcher", () => {
+  it("returns ask, never allow", async () => {
+    const { corePack } = await import("../../src/packs/core.js");
+    const boom = {
+      ...corePack.rules[0],
+      id: "boom",
+      match: () => {
+        throw new Error("matcher bug");
+      },
+    };
+    corePack.rules.push(boom);
+    try {
+      const d = evaluateHook(bash("ls"), () => policy).decision;
+      expect(d?.decision).toBe("ask");
+      expect(d?.rule).toBe("agentgate.error");
+    } finally {
+      corePack.rules.pop();
+    }
+  });
+});
