@@ -57,7 +57,7 @@ export function Evidence() {
                     {CASE_STOPS[c.stop].verdict === "block" ? "Blocked" : "Paused"} by:{" "}
                     <span className="font-mono normal-case">{CASE_STOPS[c.stop].rule}</span>
                   </span>
-                  <span className="ag-tag -mt-2 text-label">{CASE_STOPS[c.stop].when}</span>
+                  <span className="ag-tag mt-1 text-label">{CASE_STOPS[c.stop].when}</span>
                 </div>
               </div>
             </li>

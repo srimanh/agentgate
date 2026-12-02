@@ -105,7 +105,11 @@ Chapters: Boot → Hero (night) → Case file 01 Replit (paper, timeline) → Ev
 
 ### Scroll FX (`ScrollFx.tsx`, no extra JS libs)
 
-Mark elements with `data-fx="rise|stamp|develop|stagger|seq"`. After idle, elements **below the fold** get `.fx-arm` (hidden) and `.fx-on` when they intersect. Server HTML is always the final state; reduced motion never arms. `data-progress` writes `--p` (0–1) for scroll-drawn lines (`.ag-spine`); `data-scrub="N"` counts up while scrolling and never rewinds.
+Mark elements with `data-fx="rise|stamp|develop|stagger|seq"`. After idle, elements **below the fold** get `.fx-arm` (hidden) and `.fx-on` when they enter (trigger at the viewport edge, reveals ≤ 500ms). Server HTML is always the final state; reduced motion never arms. `data-progress` writes `--p` (0–1) for scroll-drawn lines (`.ag-spine`). `data-count="N"` counts up once (800ms) when visible and always ends on the exact source value; never scroll-scrub factual numbers. `data-chapter="paper|night"` sections fade in from the previous chapter's colour (`--from`, `--t`) and use `content-visibility: auto`. `develop` = a 10px dot screen whose dots grow until they merge (`@property --r`). Newsreader/Caveat classes are applied after `load` (`data-late-fonts`) to keep them off the LCP path.
+
+### Accuracy rule
+
+Every rule id or verdict on the landing page comes from `lib/landing-rules.ts`. `test/landing-rules.test.ts` checks each id against the engine's `KNOWN_RULE_IDS` (`agentgate/src/browser`) and re-runs each example through `decide()`. Add new ids there, never inline.
 
 ## Playground and proof (v3)
 

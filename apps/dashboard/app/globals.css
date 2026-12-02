@@ -424,3 +424,10 @@ body {
   background: linear-gradient(transparent, #f4f1ea);
   opacity: var(--hand, 0);
 }
+
+/* Off-screen chapters skip render until near view: faster first paint, and their
+   paper fonts (serif/hand) aren't fetched during the critical path. */
+[data-chapter] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1200px;
+}

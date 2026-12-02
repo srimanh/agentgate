@@ -30,6 +30,11 @@ function countUp(el: HTMLElement) {
  */
 export function ScrollFx() {
   useEffect(() => {
+    const html = document.documentElement;
+    const late = html.dataset.lateFonts;
+    const applyFonts = () => late && html.classList.add(...late.split(" "));
+    if (document.readyState === "complete") applyFonts();
+    else window.addEventListener("load", applyFonts, { once: true });
     if (prefersReducedMotion()) return;
     let io: IntersectionObserver | undefined;
     let raf = 0;

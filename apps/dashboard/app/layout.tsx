@@ -42,7 +42,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${mono.variable} ${display.variable} ${cond.variable} ${serif.variable} ${hand.variable}`}
+      className={`${mono.variable} ${display.variable} ${cond.variable}`}
+      // Paper fonts (serif + marker) are applied after load by ScrollFx so they stay off
+      // the critical path; they are only used below the fold.
+      data-late-fonts={`${serif.variable} ${hand.variable}`}
       suppressHydrationWarning
     >
       <head>
