@@ -29,7 +29,8 @@ export function CaseFile() {
                 width={600}
                 height={400}
                 sizes="(min-width: 1024px) 560px, 100vw"
-                className="h-auto w-full"
+                data-parallax
+                className="h-auto w-full scale-[1.14]"
               />
               <figcaption className="ag-tag flex justify-between border-t-2 border-line bg-bg px-3 py-2 text-label">
                 <span>fig. 01 · reconstruction</span>

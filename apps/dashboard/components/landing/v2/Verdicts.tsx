@@ -52,11 +52,11 @@ export function Verdicts() {
             your agent makes.
           </p>
         </div>
-        <ol data-fx="stagger" className="mt-14 grid gap-6 md:grid-cols-3">
+        <ol data-fx="stagger" className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-3">
           {V.map((v, i) => (
             <li
               key={v.word}
-              className="relative flex flex-col border-2 border-line bg-bg shadow-[6px_6px_0_0_#111]"
+              className="relative flex min-w-0 flex-col border-2 border-line bg-bg shadow-[6px_6px_0_0_#111] transition-[transform,box-shadow] duration-200 hover:-translate-x-1 hover:-translate-y-1 hover:shadow-[10px_10px_0_0_#111]"
             >
               <div className="flex items-center justify-between border-b-2 border-line px-5 py-3">
                 <span className="ag-tag font-bold">[VERDICT_0{i + 1}]</span>

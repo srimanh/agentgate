@@ -49,7 +49,7 @@ export function Headline({
   return (
     <h2
       id={id}
-      data-fx="rise"
+      data-split
       className={cn(
         "font-cond text-[2.6rem] font-bold uppercase leading-[0.92] tracking-[-0.01em] sm:text-6xl lg:text-7xl",
         className,

@@ -8,7 +8,7 @@ export function Manifesto() {
         <FileTag code="CLOSING_NOTE">From the team</FileTag>
         <h2
           id="manifesto"
-          data-fx="rise"
+          data-split
           className="mt-10 font-cond text-5xl font-bold uppercase leading-[0.92] sm:text-7xl"
         >
           Our promise.

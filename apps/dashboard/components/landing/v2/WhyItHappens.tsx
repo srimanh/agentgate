@@ -43,7 +43,7 @@ export function WhyItHappens() {
         </p>
         <h2
           id="why"
-          data-fx="rise"
+          data-split
           className="mt-8 max-w-4xl font-cond text-[2.6rem] font-bold uppercase leading-[0.92] sm:text-6xl lg:text-7xl"
         >
           Agents have the keys. <span className="text-block">Nobody checks the door.</span>

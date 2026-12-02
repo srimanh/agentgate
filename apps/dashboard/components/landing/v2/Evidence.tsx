@@ -1,7 +1,8 @@
 import Image from "next/image";
 import { CASES } from "@/lib/incidents";
 import { CASE_STOPS } from "@/lib/landing-rules";
-import { FileTag, Headline, PaperChapter, Src } from "./Paper";
+import { Tilt } from "@/components/landing/v3/Tilt";
+import { FileTag, Headline, PaperChapter } from "./Paper";
 
 /** Chapter 03 (paper): evidence board, one card per incident. */
 export function Evidence() {
@@ -24,17 +25,18 @@ export function Evidence() {
         </div>
         <ul className="mt-12 grid border-2 border-line sm:grid-cols-2 lg:grid-cols-4">
           {CASES.map((c, i) => (
-            <li
+            <Tilt
+              as="li"
               key={c.id}
               data-fx="rise"
               style={{ ["--d" as string]: `${i * 90}ms` }}
-              className="flex flex-col border-line bg-bg max-sm:[&:not(:last-child)]:border-b-2 sm:max-lg:[&:nth-child(-n+2)]:border-b-2 sm:max-lg:odd:border-r-2 lg:[&:not(:last-child)]:border-r-2"
+              className="group relative flex flex-col border-line bg-bg max-sm:[&:not(:last-child)]:border-b-2 sm:max-lg:[&:nth-child(-n+2)]:border-b-2 sm:max-lg:odd:border-r-2 lg:[&:not(:last-child)]:border-r-2"
             >
               <p className="ag-tag flex justify-between border-b-2 border-line px-4 py-2.5">
                 <span className="font-bold">[{c.id}]</span>
                 <span className="text-label">{c.date}</span>
               </p>
-              <div data-fx="develop" className="relative overflow-hidden bg-[#1a0509]">
+              <div data-fx="develop" className="ag-tilt-img relative overflow-hidden bg-[#1a0509]">
                 <Image
                   src={c.img}
                   alt={c.alt}
@@ -48,7 +50,15 @@ export function Evidence() {
                 <h3 className="font-cond text-2xl font-bold uppercase leading-[1.02]">{c.title}</h3>
                 <p className="text-[17px] leading-relaxed">{c.impact}</p>
                 <div className="mt-auto flex flex-col items-start gap-4 pt-2">
-                  <Src href={c.src}>{c.srcLabel}</Src>
+                  <a
+                    href={c.src}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-cursor="OPEN"
+                    className="ag-tag inline-flex min-h-6 items-center gap-1 text-label underline decoration-1 underline-offset-4 after:absolute after:inset-0 after:z-10 after:content-[''] hover:text-text group-hover:text-text"
+                  >
+                    src: {c.srcLabel} ↗<span className="sr-only"> (opens {c.title})</span>
+                  </a>
                   <span
                     data-fx="stamp"
                     style={{ ["--d" as string]: `${150 + i * 80}ms` }}
@@ -60,7 +70,7 @@ export function Evidence() {
                   <span className="ag-tag mt-1 text-label">{CASE_STOPS[c.stop].when}</span>
                 </div>
               </div>
-            </li>
+            </Tilt>
           ))}
         </ul>
         <p className="ag-tag mt-4 text-label">

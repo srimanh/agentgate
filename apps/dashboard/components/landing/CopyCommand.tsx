@@ -17,7 +17,9 @@ export function CopyCommand({ command }: { command: string }) {
     <button
       type="button"
       onClick={copy}
-      className={`group inline-flex items-center gap-4 border px-4 py-3 font-mono text-sm transition-colors active:translate-y-px ${
+      data-cursor={copied ? "COPIED" : "COPY"}
+      data-magnetic
+      className={`group inline-flex items-center gap-4 border px-4 py-3 font-mono text-sm transition-colors focus-visible:outline-offset-4 ${
         copied
           ? "border-allow bg-transparent text-allow"
           : "border-text bg-text text-bg hover:bg-transparent hover:text-text"
