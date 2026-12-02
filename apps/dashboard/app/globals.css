@@ -340,20 +340,11 @@ body {
   transition: opacity 0.2s ease 0.3s;
 }
 
-/* chapter colour hand-off: JS sets --from (previous chapter colour) and --t (0→1) */
+/* Chapters are hard cuts (paper ↔ night). v2 had a JS colour hand-off gradient here;
+   it painted grey/black bands when --t lagged behind Lenis, so it is gone (WEB-5 bug #2). */
 [data-chapter] {
   position: relative;
   isolation: isolate;
-}
-[data-chapter]::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: min(60vh, 100%);
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(var(--from, transparent) 35%, transparent);
-  opacity: calc(1 - var(--t, 1));
 }
 /* timeline spine drawn by scroll (scaleY set from JS via --p) */
 .ag-spine {
@@ -414,20 +405,245 @@ body {
   animation: ag-skeleton 1.2s ease-in-out infinite;
 }
 
-/* How-it-works: last 30% of the pin fades the bottom of the frame to paper (hand-off). */
-.ag-how-hand {
-  position: absolute;
-  inset: auto 0 0;
-  height: 14%;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(transparent, #f4f1ea);
-  opacity: var(--hand, 0);
-}
-
 /* Off-screen chapters skip render until near view: faster first paint, and their
    paper fonts (serif/hand) aren't fetched during the critical path. */
-[data-chapter] {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1200px;
+/* Mobile only: on lg+ the How-it-works pin uses position:fixed, which containment on an
+   ancestor traps; the pin spacer then rendered as a full screen of empty black (bug #2). */
+@media (max-width: 1023px) {
+  [data-chapter] {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 1200px;
+  }
+}
+
+/* ───────── v3 "alive" layer (components/landing/v3) ───────── */
+/* custom cursor: only visible after JS sees a real mouse (.ag-cursor-on). Native cursor stays. */
+.ag-cursor-dot,
+.ag-cursor-ring {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 70;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.ag-cursor-dot {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: #ff3b30;
+  border-radius: 999px;
+}
+.ag-cursor-ring {
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+}
+.ag-cursor-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid #ff3b30;
+  border-radius: 999px;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 0.2s ease;
+}
+.ag-cursor-ring span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font:
+    700 9px/1 var(--font-mono),
+    monospace;
+  letter-spacing: 0.12em;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.ag-cursor-on .ag-cursor-dot,
+.ag-cursor-on .ag-cursor-ring {
+  opacity: 1;
+}
+.ag-cursor-hover .ag-cursor-ring::before {
+  transform: scale(1.9);
+  background: rgba(255, 59, 48, 0.92);
+}
+.ag-cursor-hover .ag-cursor-ring span {
+  opacity: 1;
+}
+.ag-cursor-hover .ag-cursor-dot,
+.ag-cursor-text .ag-cursor-dot,
+.ag-cursor-text .ag-cursor-ring {
+  opacity: 0;
+}
+.ag-cursor-down .ag-cursor-ring::before {
+  transform: scale(0.8);
+}
+.ag-cursor-hover.ag-cursor-down .ag-cursor-ring::before {
+  transform: scale(1.6);
+}
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .ag-cursor-dot,
+  .ag-cursor-ring {
+    display: none;
+  }
+}
+
+/* split headline words: mask + inner span (GSAP moves the inner) */
+.ag-split .ag-w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.06em;
+  margin-bottom: -0.06em;
+}
+.ag-split .ag-w > span {
+  display: inline-block;
+  will-change: transform;
+}
+
+/* magnetic buttons ease back */
+[data-magnetic] {
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+[data-magnetic]:active {
+  scale: 0.97;
+}
+
+/* tilt cards */
+.ag-tilt {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition:
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.3s ease;
+  will-change: transform;
+}
+.ag-tilt[data-tilting] {
+  transition:
+    transform 0.08s linear,
+    box-shadow 0.3s ease;
+  z-index: 2;
+  box-shadow: 10px 10px 0 0 #111;
+}
+.ag-tilt-img img {
+  transition:
+    transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
+    filter 0.3s;
+}
+.ag-tilt:hover .ag-tilt-img img,
+.ag-tilt:focus-within .ag-tilt-img img {
+  transform: scale(1.08)
+    translate(calc((50% - var(--mx, 50%)) * 0.06), calc((50% - var(--my, 50%)) * 0.06));
+  filter: contrast(1.15) saturate(1.2);
+}
+.ag-tilt:focus-within {
+  outline: 2px solid #97192c;
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-tilt {
+    transform: none !important;
+  }
+}
+
+/* bypass log rows */
+.ag-row {
+  position: relative;
+  overflow: hidden;
+}
+.ag-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 59, 48, 0.22), transparent);
+  transform: translateX(-100%);
+}
+.ag-row:hover::after,
+.ag-row:focus-within::after {
+  animation: ag-scan 0.7s ease-out;
+}
+@keyframes ag-scan {
+  to {
+    transform: translateX(100%);
+  }
+}
+.ag-row-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s ease;
+}
+.ag-row-more > div {
+  overflow: hidden;
+}
+.ag-row:hover .ag-row-more,
+.ag-row:focus-within .ag-row-more,
+.ag-row[data-open] .ag-row-more {
+  grid-template-rows: 1fr;
+}
+@media (hover: none) {
+  .ag-row-more {
+    grid-template-rows: 1fr;
+  }
+}
+
+/* editor caret */
+.ag-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  vertical-align: -0.2em;
+  background: #111;
+  animation: ag-blink 1.05s steps(1) infinite;
+}
+@keyframes ag-blink {
+  50% {
+    opacity: 0;
+  }
+}
+/* slack typing dots */
+.ag-typing span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: ag-dot 1s ease-in-out infinite;
+}
+.ag-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.ag-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes ag-dot {
+  50% {
+    transform: translateY(-4px);
+    opacity: 0.4;
+  }
+}
+.ag-pop {
+  animation: ag-slide-up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* rows revealed one by one (keyframes, so hover transitions stay instant) */
+.fx-arm[data-fx="rows"]:not(.fx-on) > * {
+  opacity: 0;
+}
+.fx-on[data-fx="rows"] > * {
+  animation: ag-row-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 80ms);
+}
+@keyframes ag-row-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    box-shadow: inset 2px 0 0 #ff3b30;
+  }
 }

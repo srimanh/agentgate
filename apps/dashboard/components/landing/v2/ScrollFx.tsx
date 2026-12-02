@@ -3,8 +3,6 @@
 import { useEffect } from "react";
 import { afterIdle, prefersReducedMotion } from "@/lib/idle";
 
-const BG = { paper: "#f4f1ea", night: "#050505" } as const;
-
 /** Count `el` from 0 to its exact value once (ends on the exact source number). */
 function countUp(el: HTMLElement) {
   const v = Number(el.dataset.count);
@@ -25,7 +23,6 @@ function countUp(el: HTMLElement) {
  * - `[data-progress]` gets `--p` (0..1) = how far the element has crossed the viewport.
  * - `[data-count]` counts up once (800ms) when it enters view; text is always the exact
  *   value before and after.
- * - `[data-chapter="paper|night"]` fades from the previous chapter's colour as it enters.
  * Server HTML is the final state; reduced motion never arms anything.
  */
 export function ScrollFx() {
@@ -43,18 +40,12 @@ export function ScrollFx() {
       raf = requestAnimationFrame(update);
     };
     let P: HTMLElement[] = [];
-    let C: HTMLElement[] = [];
     function update() {
       const vh = window.innerHeight;
       for (const el of P) {
         const r = el.getBoundingClientRect();
         const p = Math.min(1, Math.max(0, (vh * 0.8 - r.top) / (r.height || 1)));
         el.style.setProperty("--p", p.toFixed(3));
-      }
-      for (const el of C) {
-        const top = el.getBoundingClientRect().top;
-        const t = Math.min(1, Math.max(0, (vh - top) / (vh * 0.6)));
-        el.style.setProperty("--t", t.toFixed(3));
       }
     }
     const cancel = afterIdle(() => {
@@ -80,16 +71,6 @@ export function ScrollFx() {
         if (el.getBoundingClientRect().top > vh) io?.observe(el);
       });
       P = Array.from(document.querySelectorAll<HTMLElement>("[data-progress]"));
-      const chapters = Array.from(document.querySelectorAll<HTMLElement>("[data-chapter]"));
-      C = [];
-      chapters.forEach((el, i) => {
-        const prev = chapters[i - 1]?.dataset.chapter as keyof typeof BG | undefined;
-        if (!prev || prev === el.dataset.chapter) return;
-        if (el.getBoundingClientRect().top < vh) return;
-        el.style.setProperty("--from", BG[prev]);
-        el.style.setProperty("--t", "0");
-        C.push(el);
-      });
       update();
       window.addEventListener("scroll", onScroll, { passive: true });
       window.addEventListener("resize", onScroll, { passive: true });

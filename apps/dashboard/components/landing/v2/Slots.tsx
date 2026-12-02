@@ -19,7 +19,7 @@ export function PlaygroundSlot() {
     <div id="playground" className="scroll-mt-4">
       <Tag code="LIVE_ENGINE">Playground</Tag>
       <div className="mt-8 flex flex-wrap items-end justify-between gap-6">
-        <h2 id="playground-h" data-fx="rise" className={H2}>
+        <h2 id="playground-h" data-split className={H2}>
           Try to break it.
         </h2>
         <p className="max-w-sm text-sm leading-relaxed text-muted">
@@ -44,11 +44,11 @@ export function PlaygroundSlot() {
 /** Proof (#96): bypass log + honest comparison. */
 export function ProofSlot() {
   return (
-    <div id="proof" className="mt-24 grid gap-24">
+    <div id="proof" className="mt-24 grid grid-cols-1 gap-24 [&>*]:min-w-0">
       <div>
         <Tag code="BYPASS_LOG">Found in ourselves</Tag>
         <div className="mt-8 flex flex-wrap items-end justify-between gap-6">
-          <h2 id="bypass-h" data-fx="rise" className={H2}>
+          <h2 id="bypass-h" data-split className={H2}>
             10 bypasses. All fixed.
           </h2>
           <p className="max-w-sm text-sm leading-relaxed text-muted">
@@ -60,7 +60,7 @@ export function ProofSlot() {
       </div>
       <div>
         <Tag code="COMPARISON">Honest comparison</Tag>
-        <h2 id="compare-h" data-fx="rise" className={`mt-8 ${H2}`}>
+        <h2 id="compare-h" data-split className={`mt-8 ${H2}`}>
           Where AgentGate fits.
         </h2>
         <ComparisonTable />

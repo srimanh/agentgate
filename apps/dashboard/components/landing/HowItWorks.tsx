@@ -66,7 +66,7 @@ const VERDICTS = [
 function Stage({ active }: { active: number }) {
   const at = (i: number) => (active >= i ? "opacity-100" : "opacity-50");
   return (
-    <div className="relative flex h-full flex-col justify-center gap-4 border border-line bg-surface/80 p-5 font-mono text-[13px] sm:p-8">
+    <div className="relative flex h-full min-w-0 flex-col justify-center gap-4 border border-line bg-surface/80 p-5 font-mono text-[13px] sm:p-8">
       <span className="ag-label absolute right-4 top-3 tabular-nums">
         stage {String(active + 1).padStart(2, "0")}/04
       </span>
@@ -105,12 +105,12 @@ function Stage({ active }: { active: number }) {
         ))}
       </pre>
       <Arrow on={active >= 3} />
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {VERDICTS.map((x, i) => (
           <li
             key={x.v}
             className={cn(
-              "flex flex-col gap-1 border-l-2 bg-bg px-3 py-2 transition-all duration-500 sm:flex-row sm:items-center sm:gap-3",
+              "flex min-w-0 flex-col gap-1 border-l-2 bg-bg px-3 py-2 transition-all duration-500 sm:flex-row sm:items-center sm:gap-3",
               x.cls,
               active >= 3 ? "translate-x-0 opacity-100" : "translate-x-2 opacity-60",
             )}
@@ -161,12 +161,11 @@ export function HowItWorks() {
           const st = ScrollTrigger.create({
             trigger: el,
             start: "top top",
-            end: "+=110%",
+            end: "+=90%",
             pin: true,
             scrub: true,
             onUpdate: (s) => {
               setActive(Math.min(3, Math.floor(s.progress * 4.4)));
-              el.style.setProperty("--hand", String(Math.max(0, (s.progress - 0.7) / 0.3)));
             },
           });
           kill = () => st.kill();
@@ -185,9 +184,8 @@ export function HowItWorks() {
       ref={root}
       className="ag-how relative isolate bg-bg lg:grid lg:min-h-screen lg:place-content-center"
     >
-      <span aria-hidden className="ag-how-hand" />
-      <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16 lg:py-10">
-        <div className="flex flex-col">
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16 lg:py-10">
+        <div className="flex min-w-0 flex-col">
           <p className="ag-label flex items-center gap-3">
             <span className="bg-text px-1.5 py-0.5 text-bg">[MECHANISM]</span>
             <span>How it works</span>
