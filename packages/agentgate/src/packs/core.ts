@@ -69,7 +69,8 @@ export const corePack: Pack = {
       decision: "block",
       risk: "high",
       reason: 'A "+" refspec force-pushes and can overwrite remote history',
-      saferAlternative: "Push without '+'; if a rewrite is required use --force-with-lease",
+      saferAlternative:
+        "Push without '+'; if history must be rewritten, open a PR and ask a human to push",
       references: ["https://git-scm.com/docs/git-push"],
       examples: {
         block: [
