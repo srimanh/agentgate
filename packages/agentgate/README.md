@@ -39,4 +39,10 @@ decide({ tool: "sql", input: "DROP TABLE users", sessionId: "s1", user: "ravi" }
 
 Rules decide; AI only explains. On any internal error AgentGate asks a human; it never silently allows.
 
+## Hook Performance & Resilience
+
+- **Lazy SQL parser loading**: `node-sql-parser` is loaded lazily via `createRequire` only when SQL inspection runs, avoiding ~191 ms of startup cost on shell, file, and HTTP hook checks while still failing safe (`ask`) if the parser fails to load.
+- **Stdout-first reporting & bounded timeout**: `agentgate hook` writes the PreToolUse JSON decision to `stdout` before awaiting best-effort `POST /api/events` telemetry (`REPORT_TIMEOUT_MS = 400` ms, lowered from 1500 ms). Callers reading `stdout` receive the decision immediately (`~224 ms` subprocess `stdout` time in local Linux testing) while process exit waits at most the bounded timeout window for telemetry to flush (`~647 ms` total on a hanging endpoint). Requests taking longer than 400 ms (e.g., slow networks or cold TLS handshakes) are aborted and dropped cleanly without altering `allow`, `ask`, or `block` decisions.
+- **Benchmarking (`scripts/bench-hook.mjs`)**: Run `npm run build -w agentgate && node ../../scripts/bench-hook.mjs` from `packages/agentgate` (or `node scripts/bench-hook.mjs` from repo root) to measure 50 sequential built-CLI subprocess runs using `performance.now()` and nearest-rank `p95`. Note that empty Node.js subprocess spawn on the test host (`v22.22.1`, Linux x64) already measures `152.51–177.29 ms` avg (`210.37–257.85 ms` p95); lazy-loading improved safe Bash CLI latency from `485.25 ms` avg (`596.45 ms` p95) to `258.64 ms` avg (`348.65 ms` p95), whereas in-process `evaluateHook()` runs in `21.24 ms` cold and `1.48 ms` warm avg.
+
 MIT licensed.
