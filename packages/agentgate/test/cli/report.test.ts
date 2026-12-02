@@ -444,7 +444,12 @@ describe("reporting and hook resilience (CLI-3)", () => {
       );
       for (const { tc, res } of results) {
         expect(res.code, `${endpoint.name} / ${tc.label}`).toBe(0);
-        expect(res.stderr, `${endpoint.name} / ${tc.label}`).toBe("");
+        // allow/deny use best-effort telemetry (silent stderr); remote ask failures log sanitized stderr diagnostics.
+        if (tc.expectedDecision === "ask") {
+          expect(res.stderr, `${endpoint.name} / ${tc.label}`).not.toContain("synthetic-key");
+        } else {
+          expect(res.stderr, `${endpoint.name} / ${tc.label}`).toBe("");
+        }
         const parsed = JSON.parse(res.stdout) as {
           hookSpecificOutput: { hookEventName: string; permissionDecision: string };
         };

@@ -1,0 +1,1048 @@
+import { execFileSync, spawn } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  APPROVAL_REQUEST_TIMEOUT_MS,
+  DEFAULT_APPROVAL_TIMEOUT_SECONDS,
+  POLL_INTERVAL_MS,
+  resolveApproval,
+  validateApiConfig,
+} from "../../src/cli/approval.js";
+import { evaluateHook, runHook } from "../../src/cli/hook.js";
+import { type Action, type Decision } from "../../src/types.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pkgRoot = resolve(here, "..", "..");
+const repoRoot = resolve(pkgRoot, "..", "..");
+const require = createRequire(import.meta.url);
+
+const EVENT_ID = "11111111-1111-4111-8111-111111111111";
+const APPROVAL_ID = "22222222-2222-4222-8222-222222222222";
+const OTHER_ID = "33333333-3333-4333-8333-333333333333";
+const KEY = "synthetic-cli-ask-secret-key-999";
+
+const askAction: Action = {
+  tool: "sql",
+  input: "DELETE FROM users WHERE id = 1",
+  target: "prod-db",
+  sessionId: "sess-ask-1",
+  user: "ravi",
+};
+
+const askDecision: Decision = {
+  decision: "ask",
+  rule: "prod.approval",
+  reason: 'Write to production target "prod-db"',
+  risk: "medium",
+};
+
+let buildRoot = "";
+let builtCli = "";
+const servers: http.Server[] = [];
+const tempDirs: string[] = [];
+
+function makeTempRepo(timeoutSeconds?: number): string {
+  const dir = mkdtempSync(join(tmpdir(), "agentgate-cli-ask-"));
+  tempDirs.push(dir);
+  const templatePath = join(pkgRoot, "templates", "agentgate.yaml");
+  if (timeoutSeconds === undefined) {
+    copyFileSync(templatePath, join(dir, "agentgate.yaml"));
+  } else {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const yaml = readFileSync(templatePath, "utf8").replace(
+      "timeout_seconds: 120",
+      `timeout_seconds: ${timeoutSeconds}`,
+    );
+    writeFileSync(join(dir, "agentgate.yaml"), yaml);
+  }
+  return dir;
+}
+
+async function startServer(
+  handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+): Promise<{ server: http.Server; url: string }> {
+  const server = http.createServer(handler);
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("Expected numeric port");
+  return { server, url: `http://127.0.0.1:${addr.port}` };
+}
+
+async function getUnboundUrl(): Promise<string> {
+  const { server, url } = await startServer((_q, s) => s.end());
+  await new Promise<void>((r) => server.close(() => r()));
+  return url;
+}
+
+function runBuiltCliAsync(
+  cwd: string,
+  stdinPayload: string,
+  envOverrides: Record<string, string | undefined> = {},
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolveRun, rejectRun) => {
+    const env = { ...process.env };
+    delete env.AGENTGATE_API_URL;
+    delete env.AGENTGATE_PROJECT_KEY;
+    for (const [k, v] of Object.entries(envOverrides)) {
+      if (v === undefined) delete env[k];
+      else env[k] = v;
+    }
+
+    const child = spawn(process.execPath, [builtCli, "hook"], {
+      cwd,
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => (stdout += d));
+    child.stderr.on("data", (d: string) => (stderr += d));
+    child.on("error", rejectRun);
+    child.on("close", (code) => resolveRun({ code, stdout, stderr }));
+    child.stdin.end(stdinPayload);
+  });
+}
+
+function makeFakeClock(initialWallMs = 1_700_000_000_000) {
+  let monoMs = 10_000;
+  let wallMs = initialWallMs;
+  return {
+    now: () => monoMs,
+    wallNow: () => wallMs,
+    advance: (ms: number) => {
+      monoMs += ms;
+      wallMs += ms;
+    },
+    shiftWallBackward: (ms: number) => {
+      wallMs -= ms;
+    },
+    sleep: async (ms: number) => {
+      monoMs += ms;
+      wallMs += ms;
+    },
+  };
+}
+
+function jsonRes(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("CLI-ASK approval client and hook integration (#31)", () => {
+  beforeAll(() => {
+    buildRoot = mkdtempSync(join(tmpdir(), "agentgate-ask-build-"));
+    const distDir = join(buildRoot, "dist");
+    mkdirSync(distDir, { recursive: true });
+    symlinkSync(join(repoRoot, "node_modules"), join(buildRoot, "node_modules"), "dir");
+    symlinkSync(join(pkgRoot, "templates"), join(buildRoot, "templates"), "dir");
+    const tscBin = require.resolve("typescript/bin/tsc");
+    execFileSync(
+      process.execPath,
+      [tscBin, "-p", join(pkgRoot, "tsconfig.json"), "--outDir", distDir],
+      { cwd: pkgRoot, stdio: "pipe" },
+    );
+    builtCli = join(distDir, "cli", "index.js");
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("AGENTGATE_API_URL", "http://127.0.0.1:4321");
+    vi.stubEnv("AGENTGATE_PROJECT_KEY", KEY);
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    while (servers.length > 0) {
+      const s = servers.pop()!;
+      s.closeAllConnections?.();
+      await new Promise<void>((r) => s.close(() => r()));
+    }
+  });
+
+  afterAll(() => {
+    for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+    if (buildRoot) rmSync(buildRoot, { recursive: true, force: true });
+  });
+
+  it("exposes documented defaults and validates API URLs strictly", () => {
+    expect(POLL_INTERVAL_MS).toBe(1000);
+    expect(APPROVAL_REQUEST_TIMEOUT_MS).toBe(5000);
+    expect(DEFAULT_APPROVAL_TIMEOUT_SECONDS).toBe(120);
+
+    vi.stubEnv("AGENTGATE_API_URL", "");
+    expect(validateApiConfig()).toEqual({ configured: false });
+
+    vi.stubEnv("AGENTGATE_API_URL", "https://api.example.com///");
+    expect(validateApiConfig()).toEqual({
+      configured: true,
+      valid: true,
+      config: { baseUrl: "https://api.example.com", projectKey: KEY },
+    });
+
+    for (const badUrl of [
+      "not-a-url",
+      "ftp://example.com",
+      "file:///etc/passwd",
+      "https://user:pass@example.com",
+    ]) {
+      vi.stubEnv("AGENTGATE_API_URL", badUrl);
+      const res = validateApiConfig();
+      expect(res.configured).toBe(true);
+      expect(res.configured && !res.valid).toBe(true);
+    }
+
+    vi.stubEnv("AGENTGATE_API_URL", "https://api.example.com");
+    vi.stubEnv("AGENTGATE_PROJECT_KEY", "");
+    expect(validateApiConfig()).toEqual({
+      configured: true,
+      valid: false,
+      reason: "missing AGENTGATE_PROJECT_KEY",
+    });
+  });
+
+  it("returns original ask with zero network calls when AGENTGATE_API_URL is unset and shrinks >16KB UTF-8 payloads", async () => {
+    vi.stubEnv("AGENTGATE_API_URL", "");
+    const fetchSpy = vi.fn();
+    const resUnset = await resolveApproval(askAction, askDecision, {
+      fetchFn: fetchSpy as unknown as typeof fetch,
+    });
+    expect(resUnset).toEqual(askDecision);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Multi-byte emoji input (4000 * 4 bytes = 16000 bytes + metadata > 16KB) shrinks cleanly below 16384 bytes
+    vi.stubEnv("AGENTGATE_API_URL", "http://127.0.0.1:4321");
+    let capturedBody = "";
+    const clock = makeFakeClock();
+    const d = await resolveApproval({ ...askAction, input: "🚀".repeat(4500) }, askDecision, {
+      now: clock.now,
+      wallNow: clock.wallNow,
+      sleep: clock.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          capturedBody = String(init.body ?? "");
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(clock.wallNow() + 60_000).toISOString(),
+          });
+        }
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "approved",
+          decidedBy: "priya",
+          decidedAt: new Date(clock.wallNow()).toISOString(),
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(d.decision).toBe("allow");
+    expect(Buffer.byteLength(capturedBody, "utf8")).toBeLessThanOrEqual(16 * 1024);
+  });
+
+  it("ALLOW and BLOCK bypass /api/approvals and use only telemetry reporting", async () => {
+    const cwd = makeTempRepo();
+    const resolveMock = vi.fn();
+    const reportMock = vi.fn().mockResolvedValue(undefined);
+
+    const stdinSpy = vi
+      .spyOn(process.stdin, Symbol.asyncIterator)
+      .mockImplementation(async function* () {
+        yield JSON.stringify({ session_id: "s", tool_name: "Bash", tool_input: { command: "ls" } });
+      });
+    const outChunks: string[] = [];
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation((c) => {
+      outChunks.push(String(c));
+      return true;
+    });
+    const origCwd = process.cwd();
+    process.chdir(cwd);
+    try {
+      await runHook(resolveMock, reportMock);
+      expect(resolveMock).not.toHaveBeenCalled();
+      expect(reportMock).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("allow");
+
+      outChunks.length = 0;
+      reportMock.mockClear();
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "Bash",
+          tool_input: { command: "rm -rf /" },
+        });
+      });
+      await runHook(resolveMock, reportMock);
+      expect(resolveMock).not.toHaveBeenCalled();
+      expect(reportMock).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("deny");
+    } finally {
+      process.chdir(origCwd);
+      writeSpy.mockRestore();
+      stdinSpy.mockRestore();
+    }
+  });
+
+  it("handles pending -> approved, pending -> denied, and pending -> expired", async () => {
+    const clock = makeFakeClock();
+    const runSequence = async (finalPoll: unknown) => {
+      let pollIdx = 0;
+      const calls: Array<{ url: string; method: string }> = [];
+      const fetchFn = (async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method ?? "GET" });
+        if (init?.method === "POST") {
+          const hdrs = init.headers as Record<string, string>;
+          expect(hdrs["x-agentgate-key"]).toBe(KEY);
+          expect(init.redirect).toBe("manual");
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(clock.wallNow() + 60_000).toISOString(),
+          });
+        }
+        pollIdx++;
+        if (pollIdx === 1) {
+          return jsonRes(200, {
+            id: APPROVAL_ID,
+            status: "pending",
+            decidedBy: null,
+            decidedAt: null,
+          });
+        }
+        return jsonRes(200, finalPoll);
+      }) as unknown as typeof fetch;
+
+      const d = await resolveApproval(askAction, askDecision, {
+        policyTimeoutSeconds: 60,
+        fetchFn,
+        now: clock.now,
+        wallNow: clock.wallNow,
+        sleep: clock.sleep,
+      });
+      expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+      expect(calls.filter((c) => c.method === "GET")).toHaveLength(2);
+      return d;
+    };
+
+    const approved = await runSequence({
+      id: APPROVAL_ID,
+      status: "approved",
+      decidedBy: "priya",
+      decidedAt: new Date(clock.wallNow()).toISOString(),
+    });
+    expect(approved.decision).toBe("allow");
+    expect(approved.rule).toBe("approval.approved");
+    expect(approved.reason).toContain("priya");
+
+    const denied = await runSequence({
+      id: APPROVAL_ID,
+      status: "denied",
+      decidedBy: "sriman",
+      decidedAt: new Date(clock.wallNow()).toISOString(),
+    });
+    expect(denied.decision).toBe("block");
+    expect(denied.rule).toBe("approval.denied");
+    expect(denied.reason).toContain("sriman");
+
+    const expired = await runSequence({
+      id: APPROVAL_ID,
+      status: "expired",
+      decidedBy: null,
+      decidedAt: null,
+    });
+    expect(expired.decision).toBe("block");
+    expect(expired.rule).toBe("approval.expired");
+  });
+
+  it("polls with fake timers until default 120s local deadline and returns deny", async () => {
+    vi.useFakeTimers();
+    let mono = 0;
+    const origPerfNow = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => mono);
+
+    let postCount = 0;
+    let getCount = 0;
+    const fetchFn = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        postCount++;
+        return jsonRes(201, {
+          id: APPROVAL_ID,
+          eventId: EVENT_ID,
+          status: "pending",
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        });
+      }
+      getCount++;
+      return jsonRes(200, {
+        id: APPROVAL_ID,
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+      });
+    }) as unknown as typeof fetch;
+
+    const promise = resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 120,
+      fetchFn,
+      sleep: async (ms) => {
+        await new Promise<void>((r) => setTimeout(r, ms));
+        mono += ms;
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(125_000);
+    const result = await promise;
+    expect(result.decision).toBe("block");
+    expect(result.rule).toBe("approval.expired");
+    expect(postCount).toBe(1);
+    expect(getCount).toBe(119);
+    vi.spyOn(performance, "now").mockImplementation(origPerfNow);
+  });
+
+  it("enforces earlier of server expiresAt vs local timeout, including POST elapsed time", async () => {
+    // 1. Server expiresAt (5s) earlier than local (60s)
+    const c1 = makeFakeClock();
+    const d1 = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 60,
+      now: c1.now,
+      wallNow: c1.wallNow,
+      sleep: c1.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(c1.wallNow() + 5000).toISOString(),
+          });
+        }
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "pending",
+          decidedBy: null,
+          decidedAt: null,
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(d1.rule).toBe("approval.expired");
+    expect(c1.now() - 10_000).toBe(5000);
+
+    // 2. Local timeout (4s) earlier than server expiresAt (120s), and POST eats 1.5s
+    const c2 = makeFakeClock();
+    const d2 = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 4,
+      now: c2.now,
+      wallNow: c2.wallNow,
+      sleep: c2.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          c2.advance(1500);
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(c2.wallNow() + 120_000).toISOString(),
+          });
+        }
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "pending",
+          decidedBy: null,
+          decidedAt: null,
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(d2.rule).toBe("approval.expired");
+    expect(c2.now() - 10_000).toBe(4000);
+  });
+
+  it("returns DENY when POST consumes entire budget, GET aborts at deadline, or approval is late", async () => {
+    // POST consumes entire budget -> DENY
+    const cPostFull = makeFakeClock();
+    const dPostFull = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 2,
+      now: cPostFull.now,
+      wallNow: cPostFull.wallNow,
+      sleep: cPostFull.sleep,
+      fetchFn: (async () => {
+        cPostFull.advance(2500);
+        return jsonRes(201, {
+          id: APPROVAL_ID,
+          eventId: EVENT_ID,
+          status: "pending",
+          expiresAt: new Date(cPostFull.wallNow() + 10_000).toISOString(),
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(dPostFull.decision).toBe("block");
+    expect(dPostFull.rule).toBe("approval.expired");
+
+    // Late approved after GET advances clock past deadline -> DENY
+    const cLate = makeFakeClock();
+    const dLate = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 3,
+      now: cLate.now,
+      wallNow: cLate.wallNow,
+      sleep: cLate.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(cLate.wallNow() + 3000).toISOString(),
+          });
+        }
+        cLate.advance(3000);
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "approved",
+          decidedBy: "priya",
+          decidedAt: new Date(cLate.wallNow()).toISOString(),
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(dLate.decision).toBe("block");
+    expect(dLate.rule).toBe("approval.expired");
+
+    // GET throws/aborts right as overall deadline hits -> DENY (not ASK)
+    const cAbortAtDeadline = makeFakeClock();
+    const dAbort = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 2,
+      now: cAbortAtDeadline.now,
+      wallNow: cAbortAtDeadline.wallNow,
+      sleep: cAbortAtDeadline.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(cAbortAtDeadline.wallNow() + 2000).toISOString(),
+          });
+        }
+        cAbortAtDeadline.advance(1500);
+        throw new Error("aborted at deadline");
+      }) as unknown as typeof fetch,
+    });
+    expect(dAbort.decision).toBe("block");
+    expect(dAbort.rule).toBe("approval.expired");
+  });
+
+  it("does not extend locked monotonic deadline when wall clock jumps backward", async () => {
+    const c = makeFakeClock();
+    let polls = 0;
+    const d = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 60,
+      now: c.now,
+      wallNow: c.wallNow,
+      sleep: c.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(c.wallNow() + 3000).toISOString(),
+          });
+        }
+        polls++;
+        if (polls === 1) c.shiftWallBackward(600_000); // 10 minutes backward
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "pending",
+          decidedBy: null,
+          decidedAt: null,
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(d.decision).toBe("block");
+    expect(d.rule).toBe("approval.expired");
+    expect(polls).toBe(2);
+  });
+
+  it("handles HTTP 502 retained approval vs invalid 502 vs expired 502 without retrying POST", async () => {
+    const clock = makeFakeClock();
+    const errs: string[] = [];
+    let posts = 0;
+
+    // Valid 502 -> polls same ID and allows on approval
+    const ok502 = await resolveApproval(askAction, askDecision, {
+      now: clock.now,
+      wallNow: clock.wallNow,
+      sleep: clock.sleep,
+      stderr: (m) => errs.push(m),
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          posts++;
+          return jsonRes(502, {
+            error: "failed to notify slack",
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(clock.wallNow() + 30_000).toISOString(),
+          });
+        }
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "approved",
+          decidedBy: "priya",
+          decidedAt: new Date(clock.wallNow()).toISOString(),
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(posts).toBe(1);
+    expect(ok502.decision).toBe("allow");
+    expect(errs.some((e) => e.includes("HTTP 502"))).toBe(true);
+
+    // 502 with invalid eventId -> fails closed to ask without retry
+    let badPosts = 0;
+    const bad502 = await resolveApproval(askAction, askDecision, {
+      stderr: () => {},
+      fetchFn: (async () => {
+        badPosts++;
+        return jsonRes(502, {
+          error: "bad slack",
+          id: APPROVAL_ID,
+          eventId: "not-a-uuid",
+          status: "pending",
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(badPosts).toBe(1);
+    expect(bad502.decision).toBe("ask");
+
+    // 502 with already-expired expiresAt -> returns deny
+    const exp502 = await resolveApproval(askAction, askDecision, {
+      stderr: () => {},
+      fetchFn: (async () =>
+        jsonRes(502, {
+          error: "bad slack",
+          id: APPROVAL_ID,
+          eventId: EVENT_ID,
+          status: "pending",
+          expiresAt: new Date(Date.now() - 5000).toISOString(),
+        })) as unknown as typeof fetch,
+    });
+    expect(exp502.decision).toBe("block");
+    expect(exp502.rule).toBe("approval.expired");
+  });
+
+  it("fails closed without retries on malformed, mismatched, redirected, auth, or credential-leaking responses", async () => {
+    const c = makeFakeClock();
+    const cases: Array<{ label: string; fn: typeof fetch }> = [
+      {
+        label: "401 auth",
+        fn: (async () => jsonRes(401, { error: "unauthorized" })) as unknown as typeof fetch,
+      },
+      {
+        label: "redirect 302",
+        fn: (async () =>
+          new Response("", {
+            status: 302,
+            headers: { location: "https://evil.example/steal" },
+          })) as unknown as typeof fetch,
+      },
+      {
+        label: "POST malformed JSON",
+        fn: (async () => new Response("{bad", { status: 201 })) as unknown as typeof fetch,
+      },
+      {
+        label: "POST invalid expiresAt",
+        fn: (async () =>
+          jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: "not-a-date",
+          })) as unknown as typeof fetch,
+      },
+      {
+        label: "GET 500",
+        fn: (async (_u: string, i?: RequestInit) =>
+          i?.method === "POST"
+            ? jsonRes(201, {
+                id: APPROVAL_ID,
+                eventId: EVENT_ID,
+                status: "pending",
+                expiresAt: new Date(c.wallNow() + 60_000).toISOString(),
+              })
+            : jsonRes(500, { error: `leaked ${KEY}` })) as unknown as typeof fetch,
+      },
+      {
+        label: "GET mismatched id",
+        fn: (async (_u: string, i?: RequestInit) =>
+          i?.method === "POST"
+            ? jsonRes(201, {
+                id: APPROVAL_ID,
+                eventId: EVENT_ID,
+                status: "pending",
+                expiresAt: new Date(c.wallNow() + 60_000).toISOString(),
+              })
+            : jsonRes(200, {
+                id: OTHER_ID,
+                status: "approved",
+                decidedBy: "priya",
+                decidedAt: null,
+              })) as unknown as typeof fetch,
+      },
+      {
+        label: "GET unknown status",
+        fn: (async (_u: string, i?: RequestInit) =>
+          i?.method === "POST"
+            ? jsonRes(201, {
+                id: APPROVAL_ID,
+                eventId: EVENT_ID,
+                status: "pending",
+                expiresAt: new Date(c.wallNow() + 60_000).toISOString(),
+              })
+            : jsonRes(200, {
+                id: APPROVAL_ID,
+                status: "auto-approved",
+                decidedBy: null,
+                decidedAt: null,
+              })) as unknown as typeof fetch,
+      },
+      {
+        label: "GET invalid decidedAt / pending decidedBy",
+        fn: (async (_u: string, i?: RequestInit) =>
+          i?.method === "POST"
+            ? jsonRes(201, {
+                id: APPROVAL_ID,
+                eventId: EVENT_ID,
+                status: "pending",
+                expiresAt: new Date(c.wallNow() + 60_000).toISOString(),
+              })
+            : jsonRes(200, {
+                id: APPROVAL_ID,
+                status: "approved",
+                decidedBy: 123,
+                decidedAt: "bad-date",
+              })) as unknown as typeof fetch,
+      },
+    ];
+
+    for (const tc of cases) {
+      const stderrLines: string[] = [];
+      let postCalls = 0;
+      const wrappedFetch = (async (u: string, i?: RequestInit) => {
+        if (i?.method === "POST") postCalls++;
+        return tc.fn(u, i);
+      }) as unknown as typeof fetch;
+
+      const d = await resolveApproval(askAction, askDecision, {
+        fetchFn: wrappedFetch,
+        now: c.now,
+        wallNow: c.wallNow,
+        sleep: c.sleep,
+        stderr: (l) => stderrLines.push(l),
+      });
+      expect(d.decision, tc.label).toBe("ask");
+      expect(postCalls, tc.label).toBe(1);
+      expect(stderrLines.join("\n"), tc.label).not.toContain(KEY);
+    }
+  });
+
+  it("aborts slow-drip response bodies cleanly under request timeout using real loopback HTTP", async () => {
+    let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+    const { url } = await startServer((req, res) => {
+      req.resume();
+      res.statusCode = 201;
+      res.setHeader("content-type", "application/json");
+      res.write('{"id":'); // Start headers/body then stall forever
+      bodyTimer = setTimeout(() => res.end(), 5000);
+      res.on("close", () => {
+        if (bodyTimer) clearTimeout(bodyTimer);
+      });
+    });
+
+    vi.stubEnv("AGENTGATE_API_URL", url);
+    const stderrLines: string[] = [];
+    const d = await resolveApproval(askAction, askDecision, {
+      requestTimeoutMs: 80,
+      policyTimeoutSeconds: 5,
+      stderr: (l) => stderrLines.push(l),
+    });
+    if (bodyTimer) clearTimeout(bodyTimer);
+    expect(d.decision).toBe("ask");
+    expect(stderrLines.join("\n")).not.toContain(KEY);
+  });
+
+  it("skips sendEvent on uncertain POST failure, skips unknown prod MCP tools, and catches unexpected resolver errors", async () => {
+    const cwd = makeTempRepo();
+    const reportMock = vi.fn().mockResolvedValue(undefined);
+    const failingResolve = vi.fn().mockRejectedValue(new Error("boom-inside-resolver"));
+    const outChunks: string[] = [];
+    const errChunks: string[] = [];
+
+    const origCwd = process.cwd();
+    process.chdir(cwd);
+    const outSpy = vi.spyOn(process.stdout, "write").mockImplementation((c) => {
+      outChunks.push(String(c));
+      return true;
+    });
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation((c) => {
+      errChunks.push(String(c));
+      return true;
+    });
+    const stdinSpy = vi.spyOn(process.stdin, Symbol.asyncIterator);
+
+    try {
+      // 1. Unexpected resolver throw still emits one safe ask without sendEvent
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: "DELETE FROM users WHERE id = 1" },
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).toHaveBeenCalledTimes(1);
+      expect(reportMock).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("ask");
+      expect(errChunks.join("")).toContain("boom-inside-resolver");
+
+      // 2. Unknown production MCP tool (action === null, non-DB target) skips /api/approvals
+      const { readFileSync } = require("node:fs") as typeof import("node:fs");
+      const currentYaml = readFileSync(join(cwd, "agentgate.yaml"), "utf8").replace(
+        "  - prod-db",
+        "  - prod-db\n  - prod-api",
+      );
+      writeFileSync(join(cwd, "agentgate.yaml"), currentYaml);
+      outChunks.length = 0;
+      failingResolve.mockClear();
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "mcp__prod-api__unknown_tool",
+          tool_input: {},
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      const unknownOut = JSON.parse(outChunks.join(""));
+      expect(unknownOut.hookSpecificOutput.permissionDecision).toBe("ask");
+      expect(unknownOut.hookSpecificOutput.permissionDecisionReason).toContain(
+        "[prod.unknown-tool]",
+      );
+
+      // 3. agentgate.error (invalid JSON) skips /api/approvals
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield "{broken";
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecisionReason).toContain(
+        "[agentgate.error]",
+      );
+
+      // Verify evaluateHook exposes approvalTimeoutSeconds cleanly
+      const evalRes = evaluateHook(
+        JSON.stringify({
+          session_id: "s",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: "DELETE FROM users WHERE id = 1" },
+        }),
+      );
+      expect(evalRes.approvalTimeoutSeconds).toBe(120);
+    } finally {
+      process.chdir(origCwd);
+      outSpy.mockRestore();
+      errSpy.mockRestore();
+      stdinSpy.mockRestore();
+    }
+  });
+
+  it("built CLI subprocess runs all 10 simulated PreToolUse end-to-end scenarios cleanly", async () => {
+    let mode: "approve" | "deny" | "expire" | "always-pending" | "502-approve" | "500-fail" =
+      "approve";
+    let postApprovalsCount = 0;
+    let postEventsCount = 0;
+    let pollCount = 0;
+
+    const { url } = await startServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        if (req.url === "/api/events" && req.method === "POST") {
+          postEventsCount++;
+          res.statusCode = 201;
+          res.end(JSON.stringify({ id: "evt-1" }));
+          return;
+        }
+        if (req.url === "/api/approvals" && req.method === "POST") {
+          postApprovalsCount++;
+          pollCount = 0;
+          if (mode === "500-fail") {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: "db down" }));
+            return;
+          }
+          const body = {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          };
+          res.statusCode = mode === "502-approve" ? 502 : 201;
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify(mode === "502-approve" ? { error: "slack fail", ...body } : body));
+          return;
+        }
+        if (req.url === `/api/approvals/${APPROVAL_ID}` && req.method === "GET") {
+          pollCount++;
+          res.statusCode = 200;
+          res.setHeader("content-type", "application/json");
+          if (pollCount === 1 || mode === "always-pending") {
+            res.end(
+              JSON.stringify({
+                id: APPROVAL_ID,
+                status: "pending",
+                decidedBy: null,
+                decidedAt: null,
+              }),
+            );
+            return;
+          }
+          if (mode === "approve" || mode === "502-approve") {
+            res.end(
+              JSON.stringify({
+                id: APPROVAL_ID,
+                status: "approved",
+                decidedBy: "priya",
+                decidedAt: new Date().toISOString(),
+              }),
+            );
+            return;
+          }
+          if (mode === "deny") {
+            res.end(
+              JSON.stringify({
+                id: APPROVAL_ID,
+                status: "denied",
+                decidedBy: "sriman",
+                decidedAt: new Date().toISOString(),
+              }),
+            );
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              id: APPROVAL_ID,
+              status: "expired",
+              decidedBy: null,
+              decidedAt: null,
+            }),
+          );
+          return;
+        }
+        res.statusCode = 404;
+        res.end();
+      });
+    });
+
+    const cwd = makeTempRepo(3); // 3s policy timeout for fast local timeout test
+    const env = { AGENTGATE_API_URL: url, AGENTGATE_PROJECT_KEY: KEY };
+    const bashSafe = JSON.stringify({
+      session_id: "s1",
+      tool_name: "Bash",
+      tool_input: { command: "ls -la" },
+    });
+    const bashBlock = JSON.stringify({
+      session_id: "s1",
+      tool_name: "Bash",
+      tool_input: { command: "rm -rf ./tmp" },
+    });
+    const sqlSafe = JSON.stringify({
+      session_id: "s1",
+      tool_name: "mcp__prod-db__query",
+      tool_input: { sql: "SELECT count(*) FROM users" },
+    });
+    const sqlAsk = JSON.stringify({
+      session_id: "s1",
+      tool_name: "mcp__prod-db__query",
+      tool_input: { sql: "DELETE FROM users WHERE id = 1" },
+    });
+
+    // 1-3: Bash allow, Bash deny, SQL allow (0 approval calls)
+    for (const [payload, expected] of [
+      [bashSafe, "allow"],
+      [bashBlock, "deny"],
+      [sqlSafe, "allow"],
+    ] as const) {
+      const r = await runBuiltCliAsync(cwd, payload, env);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe(expected);
+      expect(r.stderr).not.toContain(KEY);
+    }
+    expect(postApprovalsCount).toBe(0);
+    expect(postEventsCount).toBe(3);
+
+    // 4-6 & 9: pending -> approved, denied, expired, valid 502 -> approved
+    for (const [m, expected] of [
+      ["approve", "allow"],
+      ["deny", "deny"],
+      ["expire", "deny"],
+      ["502-approve", "allow"],
+    ] as const) {
+      mode = m;
+      const evBefore = postEventsCount;
+      const apBefore = postApprovalsCount;
+      const r = await runBuiltCliAsync(cwd, sqlAsk, env);
+      expect(r.code).toBe(0);
+      expect(postApprovalsCount - apBefore).toBe(1);
+      expect(postEventsCount).toBe(evBefore); // Zero duplicate /api/events calls
+      const out = JSON.parse(r.stdout);
+      expect(out.hookSpecificOutput.permissionDecision).toBe(expected);
+      expect(r.stderr).not.toContain(KEY);
+    }
+
+    // 7: Local timeout (policy timeout_seconds=3, server always pending) -> deny
+    mode = "always-pending";
+    const timeoutRes = await runBuiltCliAsync(cwd, sqlAsk, env);
+    expect(timeoutRes.code).toBe(0);
+    expect(JSON.parse(timeoutRes.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+
+    // 8: API unavailable -> ask (stderr logged, stdout valid single JSON, no secrets)
+    const deadUrl = await getUnboundUrl();
+    const downRes = await runBuiltCliAsync(cwd, sqlAsk, {
+      AGENTGATE_API_URL: deadUrl,
+      AGENTGATE_PROJECT_KEY: KEY,
+    });
+    expect(downRes.code).toBe(0);
+    expect(JSON.parse(downRes.stdout).hookSpecificOutput.permissionDecision).toBe("ask");
+    expect(downRes.stderr).not.toContain(KEY);
+
+    // 8b: POST 500 failure -> single attempt, zero duplicate telemetry, falls back to ask
+    mode = "500-fail";
+    const evBefore500 = postEventsCount;
+    const apBefore500 = postApprovalsCount;
+    const err500Res = await runBuiltCliAsync(cwd, sqlAsk, env);
+    expect(err500Res.code).toBe(0);
+    expect(postApprovalsCount - apBefore500).toBe(1);
+    expect(postEventsCount).toBe(evBefore500);
+    expect(JSON.parse(err500Res.stdout).hookSpecificOutput.permissionDecision).toBe("ask");
+
+    // 10: Malformed stdin -> agentgate.error ask (never calls /api/approvals)
+    const apBeforeErr = postApprovalsCount;
+    const badRes = await runBuiltCliAsync(cwd, "{bad-json", env);
+    expect(badRes.code).toBe(0);
+    expect(postApprovalsCount).toBe(apBeforeErr);
+    expect(JSON.parse(badRes.stdout).hookSpecificOutput.permissionDecisionReason).toContain(
+      "[agentgate.error]",
+    );
+  }, 30000);
+});
