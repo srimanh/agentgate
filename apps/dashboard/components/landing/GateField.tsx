@@ -36,7 +36,7 @@ void main() {
 }
 `;
 
-/** Lazy OGL shader background for the hero. Paused off-screen and on hidden tabs. */
+/** Lazy OGL shader background for the hero. 30fps cap, DPR ≤ 1.5, paused off-screen/hidden. */
 export default function GateField() {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -92,9 +92,15 @@ export default function GateField() {
       });
       io.observe(host);
       const start = performance.now();
+      let last = 0;
       function tick(t: number) {
         raf = 0;
         if (!visible || document.hidden) return;
+        if (t - last < 33) {
+          raf = requestAnimationFrame(tick);
+          return;
+        }
+        last = t;
         mouse.x += (mouse.tx - mouse.x) * 0.06;
         mouse.y += (mouse.ty - mouse.y) * 0.06;
         program.uniforms.uMouse.value = [mouse.x, mouse.y];

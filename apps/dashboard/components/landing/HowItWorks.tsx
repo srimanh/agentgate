@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { cn } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { afterIdle } from "@/lib/idle";
 
 type Step = {
   n: string;
@@ -149,32 +150,35 @@ export function HowItWorks() {
     if (!mq.matches) return;
     let kill = () => {};
     let off = false;
-    void Promise.all([import("gsap"), import("gsap/ScrollTrigger")]).then(
-      ([{ gsap }, { ScrollTrigger }]) => {
-        if (off) return;
-        gsap.registerPlugin(ScrollTrigger);
-        setActive(0);
-        setPinned(true);
-        const st = ScrollTrigger.create({
-          trigger: el,
-          start: "top top",
-          end: "+=220%",
-          pin: true,
-          scrub: true,
-          onUpdate: (s) => setActive(Math.min(3, Math.floor(s.progress * 4.2))),
-        });
-        kill = () => st.kill();
-      },
-    );
+    const cancel = afterIdle(() => {
+      void Promise.all([import("gsap"), import("gsap/ScrollTrigger")]).then(
+        ([{ gsap }, { ScrollTrigger }]) => {
+          if (off) return;
+          gsap.registerPlugin(ScrollTrigger);
+          setActive(0);
+          setPinned(true);
+          const st = ScrollTrigger.create({
+            trigger: el,
+            start: "top top",
+            end: "+=160%",
+            pin: true,
+            scrub: true,
+            onUpdate: (s) => setActive(Math.min(3, Math.floor(s.progress * 4.2))),
+          });
+          kill = () => st.kill();
+        },
+      );
+    });
     return () => {
       off = true;
+      cancel();
       kill();
     };
   }, []);
 
   return (
-    <div ref={root} className="bg-bg/70 lg:flex lg:min-h-screen lg:items-center">
-      <div className="mx-auto grid w-full max-w-7xl gap-10 px-5 py-20 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
+    <div ref={root} className="bg-bg/70 lg:flex">
+      <div className="mx-auto grid w-full max-w-7xl gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
         <div className="flex flex-col">
           <p className="ag-label">
             <span className="text-text">04</span> / How it works

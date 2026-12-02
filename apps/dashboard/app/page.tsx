@@ -62,10 +62,10 @@ export default function Home() {
       </a>
 
       <header className="relative z-50 border-b border-line bg-bg">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-5 py-1 sm:px-8">
           <Link
             href="/"
-            className="relative z-50 flex items-center gap-2.5 font-display text-lg font-bold tracking-tight"
+            className="relative z-50 flex min-h-11 items-center gap-2.5 font-display text-lg font-bold tracking-tight"
           >
             <span aria-hidden className="grid h-5 w-5 grid-cols-3 gap-px">
               <span className="bg-allow" />
@@ -81,7 +81,7 @@ export default function Home() {
                   <a
                     href={n.href}
                     {...(external(n.href) ? { target: "_blank", rel: "noreferrer" } : {})}
-                    className="ag-label transition-colors hover:text-text"
+                    className="ag-label inline-flex min-h-11 items-center transition-colors hover:text-text"
                   >
                     {n.label}
                   </a>
@@ -146,7 +146,7 @@ export default function Home() {
         <Ticker items={site.incidents} />
 
         <section aria-labelledby="stats" className="border-b border-line">
-          <div className="mx-auto max-w-7xl px-5 pt-20 sm:px-8">
+          <div className="mx-auto max-w-7xl px-5 pt-16 sm:px-8">
             <SectionLabel index="03">By the numbers</SectionLabel>
             <h2 id="stats" className="sr-only">
               AgentGate by the numbers
@@ -170,7 +170,7 @@ export default function Home() {
                     {"suffix" in x ? x.suffix : ""}
                   </span>
                   <span aria-hidden className="flex items-baseline">
-                    <NumberTicker value={x.value} duration={1.2 + i * 0.25} />
+                    <NumberTicker value={x.value} duration={0.7 + i * 0.1} />
                     {"suffix" in x && (
                       <span className="ml-1 font-mono text-2xl text-muted">{x.suffix}</span>
                     )}
@@ -265,7 +265,7 @@ export default function Home() {
         <div className="mx-auto grid max-w-7xl gap-10 px-5 py-12 sm:px-8 md:grid-cols-[2fr_1fr]">
           <nav aria-label="Footer index">
             <p className="ag-label mb-5">Index</p>
-            <ol className="grid gap-x-10 gap-y-3 sm:grid-cols-2">
+            <ol className="grid gap-x-10 gap-y-1 sm:grid-cols-2">
               {[
                 { label: "Product", href: "#product" },
                 { label: "Playground", href: "#replay" },
@@ -274,10 +274,10 @@ export default function Home() {
                 { label: "Security policy", href: `${site.repo}/blob/main/SECURITY.md` },
                 { label: "Changelog", href: `${site.repo}/blob/main/CHANGELOG.md` },
               ].map((l, i) => (
-                <li key={l.label} className="border-b border-line pb-3">
+                <li key={l.label} className="border-b border-line">
                   <a
                     href={l.href}
-                    className="group flex items-baseline gap-4 font-display text-xl tracking-tight hover:text-text"
+                    className="group flex min-h-11 items-center gap-4 font-display text-xl tracking-tight hover:text-text"
                   >
                     <span className="font-mono text-xs text-label tabular-nums">
                       {String(i + 1).padStart(2, "0")}

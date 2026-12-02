@@ -71,3 +71,12 @@ Site constants (metrics, incidents, nav) live in `apps/dashboard/lib/site.ts`.
 Small uppercase labels: min 11px (12px ≥ sm), colour `--ag-label` `#a3a3ad` (lighter than `--ag-muted`).
 
 Terminal: every line is laid out from the start (hidden until reached) so height never changes; all three verdicts land in ~5s, hold 3.4s, loop.
+
+## Performance rules (landing)
+
+- Effects start only after `load` + `requestIdleCallback` (`lib/idle.ts → afterIdle`): OGL shader, Lenis, GSAP ScrollTrigger, terminal replay.
+- OGL shader: 30fps cap, DPR ≤ 1.5, paused off-screen/hidden. Skipped (static `.ag-gate-static` fallback) on coarse pointer, width < 768, reduced motion, Save-Data, `hardwareConcurrency ≤ 4`, no WebGL.
+- `NumberTicker` and `Terminal` render final values on the server; animation writes DOM `textContent` directly, never React state per frame.
+- `BootScreen` is a pure-CSS overlay above already-rendered content; a `<head>` script hides it on repeat visits / reduced motion before first paint.
+- No `framer-motion` on `/` (CSS keyframes `ag-stamp`, `ag-slide`, `ag-fade-*`). gsap/lenis/ogl load as separate async chunks.
+- Budget: Lighthouse mobile perf ≥ 85, TBT < 300ms, CLS 0.

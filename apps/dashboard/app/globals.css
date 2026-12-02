@@ -102,3 +102,62 @@ body {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Terminal verdict entrances (replaces per-frame JS springs). */
+@keyframes ag-stamp {
+  0% {
+    transform: scale(2.2) rotate(-6deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(0.94) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-2deg);
+    opacity: 1;
+  }
+}
+.ag-stamp {
+  animation: ag-stamp 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+@keyframes ag-slide {
+  from {
+    transform: translateX(-8px);
+    opacity: 0;
+  }
+}
+.ag-slide {
+  animation: ag-slide 0.25s ease-out both;
+}
+@keyframes ag-fade-out {
+  to {
+    opacity: 0;
+    filter: blur(6px);
+    visibility: hidden;
+  }
+}
+@keyframes ag-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.ag-booted .ag-boot {
+  display: none;
+}
+@keyframes ag-bar {
+  from {
+    transform: scaleX(0);
+  }
+}
+.ag-boot-bar {
+  animation-name: ag-bar;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+@keyframes ag-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
