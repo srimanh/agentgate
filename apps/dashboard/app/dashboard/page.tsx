@@ -1,26 +1,25 @@
 import Link from "next/link";
-import { Badge, GridBackground, SectionLabel } from "@/components/ui";
+import { GridBackground } from "@/components/ui";
+import { LiveDashboard } from "@/components/dashboard/LiveDashboard";
 
 export const metadata = { title: "Dashboard — AgentGate" };
 
-// DSH-1 / DSH-2 / DSH-3: live feed, event detail, stats. Placeholder.
-export default function DashboardPage() {
+// DSH-1 / DSH-3: live feed + stats. Data comes from the browser via Realtime (API-2).
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ demo?: string }>;
+}) {
+  const { demo } = await searchParams;
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-6 px-6">
+    <main className="relative mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-8">
       <GridBackground />
-      <SectionLabel index="00">Dashboard</SectionLabel>
-      <h1 className="font-display text-4xl font-semibold tracking-tightest">
-        Live feed coming soon.
-      </h1>
-      <p className="text-muted">Every agent action will stream here with its verdict.</p>
-      <div className="flex gap-2">
-        <Badge verdict="allow">allow</Badge>
-        <Badge verdict="ask">ask</Badge>
-        <Badge verdict="block">block</Badge>
-      </div>
-      <Link href="/" className="ag-label w-fit hover:text-text">
-        ← Back home
-      </Link>
+      <nav className="mb-10 flex items-center justify-between">
+        <Link href="/" className="ag-label hover:text-text">
+          ← AgentGate
+        </Link>
+      </nav>
+      <LiveDashboard demo={demo === "1"} />
     </main>
   );
 }
