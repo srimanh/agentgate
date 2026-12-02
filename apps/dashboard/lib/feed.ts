@@ -138,3 +138,40 @@ export function relativeAgo(then: number, now: number): string {
   if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
   return `${Math.floor(sec / 86400)}d ago`;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Event ids are UUIDs; anything else is a 404 without touching the database. */
+export function isEventId(id: string): boolean {
+  return UUID_RE.test(id);
+}
+
+/** Detail link. Demo mode must carry `?demo=1` so the detail page may show sample rows. */
+export function eventHref(id: string, demo: boolean): string {
+  return `/dashboard/events/${encodeURIComponent(id)}${demo ? "?demo=1" : ""}`;
+}
+
+export interface SubState {
+  subscribed: boolean;
+  dropped: boolean;
+}
+
+/**
+ * Realtime status transition. Rows inserted while the channel was down are never
+ * replayed, so a SUBSCRIBED that follows a drop (after the first one) must refetch.
+ */
+export function subscribeStep(s: SubState, status: string): { next: SubState; refetch: boolean } {
+  if (status === "SUBSCRIBED")
+    return { next: { subscribed: true, dropped: false }, refetch: s.subscribed && s.dropped };
+  if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED")
+    return { next: { ...s, dropped: true }, refetch: false };
+  return { next: s, refetch: false };
+}
+
+export type VerdictCounts = Record<Decision, number>;
+
+/** Prefer exact server-side 24h counts over counts from the loaded (capped) rows. */
+export function withCounts(base: Stats, counts: VerdictCounts | null): Stats {
+  if (!counts) return base;
+  return { ...base, ...counts, total: counts.allow + counts.ask + counts.block };
+}
