@@ -25,6 +25,21 @@ export interface CommandMatcher {
   flagsAny?: FlagSpec[];
   /** Some non-flag argument (after the subcommand) must match. */
   argsRegex?: RegExp;
+  /**
+   * Extra predicate for shapes the fields above cannot express (order-sensitive
+   * forms like `find -exec rm`, or OR across flags and args). Gets the parsed line.
+   */
+  where?: (p: ParsedCommand) => boolean;
+}
+
+/** A simple command as the matcher sees it. */
+export interface ParsedCommand {
+  /** All words, command name first (lower-cased). */
+  words: string[];
+  /** Flags with `=value` dropped and long-option prefixes expanded. */
+  flags: string[];
+  /** Non-flag arguments after the subcommand (global option values removed). */
+  args: string[];
 }
 
 /** Context passed to function matchers. */
