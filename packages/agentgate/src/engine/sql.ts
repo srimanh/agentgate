@@ -7,12 +7,25 @@
  * Postgres feature, e.g. `DROP DATABASE`), we fall back to a conservative
  * keyword check rather than allowing it.
  */
+import { createRequire } from "node:module";
 import { isProductionTarget } from "./targets.js";
-import pkg from "node-sql-parser";
 import type { Decision, Policy } from "../types.js";
 
-const { Parser } = pkg;
-const parser = new Parser();
+interface SqlParser {
+  astify(sql: string, options: { database: string }): unknown;
+}
+
+const require = createRequire(import.meta.url);
+let cachedParser: SqlParser | undefined;
+
+/** Lazily load node-sql-parser on first SQL check so non-SQL hook calls skip ~190ms startup cost. */
+function getParser(): SqlParser {
+  if (!cachedParser) {
+    const mod = require("node-sql-parser") as { Parser: new () => SqlParser };
+    cachedParser = new mod.Parser();
+  }
+  return cachedParser;
+}
 
 /** Minimal view of a parsed statement. Only the fields we inspect. */
 interface Statement {
@@ -48,6 +61,8 @@ const ask = (rule: string, reason: string): Decision => ({
 });
 
 function parse(sql: string): Statement[] | null {
+  // Load outside syntax-error catch so a broken parser never silently turns into allow.
+  const parser = getParser();
   try {
     const ast = parser.astify(sql, { database: "PostgreSQL" });
     return (Array.isArray(ast) ? ast : [ast]) as unknown as Statement[];
