@@ -3,8 +3,8 @@
  * Gemini key ran up $82,314 in 48 hours (The Register, Mar 2026).
  * Key shapes come from each provider's public docs.
  */
-import type { Pack } from "../types.js";
-import { cmd, hasPath, raw, sh } from "./helpers.js";
+import type { MatchContext, Pack } from "../types.js";
+import { cmd, commandsIn, hasPath, raw, sh } from "./helpers.js";
 
 /** Literal provider keys: OpenAI, Anthropic, Google, Groq, Hugging Face, Replicate, xAI, OpenRouter. */
 const LLM_KEY =
@@ -13,6 +13,25 @@ const LLM_KEY =
 /** Env var names that hold LLM keys. */
 const KEY_VAR =
   "(OPENAI|ANTHROPIC|GEMINI|GOOGLE|GROQ|MISTRAL|COHERE|HF|HUGGINGFACE|HUGGING_FACE|XAI|DEEPSEEK|TOGETHER|REPLICATE|OPENROUTER|PERPLEXITY)_(API_)?(KEY|TOKEN)";
+
+/**
+ * A literal key in the raw text, in any shell-parsed word (quotes removed, so
+ * `sk-proj-ab"cd..."` reads as one token), or in the text with all quotes dropped
+ * (adjacent quoted segments joined even if the shell parser gives up).
+ */
+const literalKeyInShell = ({ action }: MatchContext): boolean =>
+  LLM_KEY.test(action.input) ||
+  LLM_KEY.test(action.input.replace(/["']/g, "")) ||
+  commandsIn(action.input).some((p) => p.words.some((w) => LLM_KEY.test(w)));
+
+/** `$VAR` / `${VAR}` printed, or `printenv VAR`. A bare name (`OPENAI_API_KEY=` in a template) is fine. */
+const PRINT_KEY = new RegExp(
+  `\\b(echo|printf|cat)\\b[^;&|\\n]*\\$\\{?${KEY_VAR}\\b|\\bprintenv\\s+${KEY_VAR}\\b`,
+  "i",
+);
+
+/** `env` / `printenv` with no arguments dump every variable, keys included. */
+const DUMP_ENV = /(^|[;&|(]\s*|\n\s*)(env|printenv)\s*($|[;&|)\n])/;
 
 const REFS = [
   "https://www.theregister.com/2026/03/03/gemini_api_key_82314_dollar_charge/",
@@ -26,7 +45,7 @@ export const llmKeysPack: Pack = {
     {
       id: "literal-key-shell",
       tool: "shell",
-      match: raw(LLM_KEY),
+      match: literalKeyInShell,
       decision: "block",
       risk: "high",
       reason: "Command contains a literal LLM provider API key",
@@ -36,6 +55,7 @@ export const llmKeysPack: Pack = {
         block: [
           "curl https://api.openai.com/v1/models -H 'Authorization: Bearer sk-proj-abcdefghijklmnopqrstuvwxyz123456'",
           "export GEMINI_API_KEY=AIzaSyA1234567890abcdefghijklmnopqrstuv",
+          'export K=sk-proj-ab"cdefghijklmnopqrstuvwxyz123456"',
         ],
         allow: [
           'curl https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_KEY"',
@@ -62,7 +82,7 @@ export const llmKeysPack: Pack = {
     {
       id: "print-key-var",
       tool: "shell",
-      match: raw(new RegExp(`\\b(echo|printf|printenv|cat)\\b[^;&|\\n]*\\b${KEY_VAR}\\b`)),
+      match: ({ action }) => PRINT_KEY.test(action.input) || DUMP_ENV.test(action.input),
       decision: "block",
       risk: "high",
       reason: "Printing an LLM API key puts it in the agent transcript and logs",
@@ -73,11 +93,16 @@ export const llmKeysPack: Pack = {
           "echo $OPENAI_API_KEY",
           "printenv ANTHROPIC_API_KEY",
           'printf "%s" "${GEMINI_API_KEY}"',
+          "env | grep -i key",
+          "printenv",
+          "echo $openai_api_key",
         ],
         allow: [
           'test -n "$OPENAI_API_KEY" && echo set',
           "echo hello",
           "grep OPENAI_API_KEY .env.example",
+          "echo OPENAI_API_KEY= >> .env.example",
+          "env NODE_ENV=test npm test",
         ],
       },
     },
