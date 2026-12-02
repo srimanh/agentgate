@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { handleCreateApproval } from "@/lib/approvals";
 
 // API-3: hook creates a pending approval, then polls GET /api/approvals/:id.
-// TODO(API-3): insert into `approvals`, send Slack message with buttons (SLK-1).
-export async function POST() {
-  return NextResponse.json({ id: "todo", status: "pending" }, { status: 201 });
+export const runtime = "nodejs";
+
+export async function POST(req: Request) {
+  return handleCreateApproval(req);
 }
