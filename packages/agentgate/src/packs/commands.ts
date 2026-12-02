@@ -99,4 +99,47 @@ export const COMMAND_SPECS: Readonly<Record<string, CommandSpec>> = {
   docker: {
     globalOptsWithValue: ["-H", "--host", "--context", "--config", "-c", "--log-level"],
   },
+  vercel: {
+    globalOptsWithValue: [
+      "--token",
+      "-t",
+      "--scope",
+      "-S",
+      "--cwd",
+      "-A",
+      "--local-config",
+      "-Q",
+      "--global-config",
+      "--team",
+      "-T",
+    ],
+  },
+  npm: {
+    globalOptsWithValue: [
+      "--registry",
+      "--prefix",
+      "--workspace",
+      "-w",
+      "--userconfig",
+      "--globalconfig",
+      "--cache",
+      "--loglevel",
+    ],
+  },
+  pnpm: { globalOptsWithValue: ["--filter", "-F", "--dir", "-C", "--workspace-dir"] },
+  yarn: { globalOptsWithValue: ["--cwd"] },
+  supabase: { globalOptsWithValue: ["--workdir", "--profile", "--output", "-o"] },
+  firebase: { globalOptsWithValue: ["--project", "-P", "--config", "-c", "--token"] },
+  neonctl: {
+    globalOptsWithValue: [
+      "--api-key",
+      "--project-id",
+      "--org-id",
+      "--config-dir",
+      "-o",
+      "--output",
+    ],
+  },
+  railway: { globalOptsWithValue: ["--service", "-s", "--environment", "-e"] },
+  pscale: { globalOptsWithValue: ["--org", "--config", "--api-token", "--service-token"] },
 };

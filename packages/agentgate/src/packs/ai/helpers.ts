@@ -3,9 +3,10 @@
  * command line, so packs stay declarative data.
  */
 import { inlineScript, parseCommands } from "../../engine/shell.js";
+import { parseForMatch } from "../parse.js";
 import type { MatchContext, PackRule, ParsedCommand } from "../types.js";
 
-type Where = (p: ParsedCommand) => boolean;
+type Where = (p: AiParsed) => boolean;
 type Matcher = PackRule["match"];
 
 /** Same nesting cap as the engine: deeper `bash -c` is already reported as opaque. */
@@ -20,34 +21,55 @@ const RUNNER_SUBS: Record<string, string[]> = {
   bun: ["x"],
 };
 
-/** Drop a package-runner prefix and its options, lower-case the tool name. */
+/**
+ * npm package names whose binary has a different name, so `npx firebase-tools ...`
+ * is read as `firebase ...`. `neon` is neonctl's documented short binary.
+ */
+const PACKAGE_BIN: Record<string, string> = {
+  "firebase-tools": "firebase",
+  "@railway/cli": "railway",
+  "@planetscale/cli": "pscale",
+  neon: "neonctl",
+};
+
+/** Normalise a tool name: lower-case, drop `@version`, map package names to binaries. */
+function toolName(w: string): string {
+  const n = w.replace(/(.)@[^/]*$/, "$1").toLowerCase();
+  return PACKAGE_BIN[n] ?? n;
+}
+
+/**
+ * Python entry points that run another tool: `python -m pip` is pip, `uv pip` is pip.
+ * Without this the pip/twine rules miss the form most docs recommend.
+ */
+function stripPython(w: string[]): string[] | undefined {
+  const name = w[0]?.toLowerCase();
+  if (/^python(3(\.\d+)?)?$/.test(name) && w[1] === "-m" && w[2]) return [w[2], ...w.slice(3)];
+  if (name === "uv" && w[1] === "pip") return w.slice(1);
+  return undefined;
+}
+
+/** Drop a package-runner prefix and its options, normalise the tool name. */
 export function stripRunner(words: string[]): string[] {
-  let w = words;
+  let w = stripPython(words) ?? words;
   const name = w[0]?.toLowerCase();
   if (name in RUNNERS) w = w.slice(1);
   else if (RUNNER_SUBS[name]?.includes(w[1])) w = w.slice(2);
-  else return w.length ? [name, ...w.slice(1)] : w;
+  else return w.length ? [toolName(w[0]), ...w.slice(1)] : w;
   while (w.length && w[0].startsWith("-"))
     w = w.slice(1 + (w[0] === "--package" || w[0] === "-p" ? 1 : 0));
   // `npx supabase@1.2.3` -> `supabase`; `npx @scope/cli` keeps the scope.
-  return w.length ? [w[0].replace(/(.)@[^/]*$/, "$1").toLowerCase(), ...w.slice(1)] : w;
+  return w.length ? [toolName(w[0]), ...w.slice(1)] : w;
 }
 
-/** Parse a simple command into the shape rules read. */
-export function toParsed(words: string[]): ParsedCommand {
-  const flags: string[] = [];
-  const args: string[] = [];
-  let end = false;
-  for (const w of words.slice(1)) {
-    if (!end && w === "--") end = true;
-    else if (!end && w.startsWith("-") && w.length > 1) flags.push(w.split("=")[0]);
-    else args.push(w);
-  }
-  return { words, flags, args };
-}
+/** A parsed command plus its subcommand (global options and their values skipped). */
+export type AiParsed = ParsedCommand & { sub?: string };
+
+/** Parse with the shared matcher reader, so global options cannot pose as subcommands. */
+export const toParsed = (words: string[]): AiParsed => parseForMatch(words, true);
 
 /** Every simple command in a shell line, including inside `bash -c` and after runners. */
-export function commandsIn(input: string, depth = 0): ParsedCommand[] {
+export function commandsIn(input: string, depth = 0): AiParsed[] {
   if (depth > MAX_DEPTH) return [];
   return parseCommands(input).flatMap((c) => {
     const inner = inlineScript(c.words);
@@ -65,21 +87,28 @@ export const sh =
   ({ action }) =>
     commandsIn(action.input).some((p) => [names].flat().includes(p.words[0]) && where(p));
 
-/** Non-flag words after the command name (subcommands, args and option values). */
-const plain = (p: ParsedCommand): string[] => p.words.slice(1).filter((w) => !w.startsWith("-"));
+/**
+ * Non-flag words after the command: subcommand then args when parsed with the shared
+ * reader (global option values already dropped), else every non-flag word.
+ */
+const plain = (p: AiParsed): string[] =>
+  p.sub !== undefined ? [p.sub, ...p.args] : p.words.slice(1).filter((w) => !w.startsWith("-"));
 
 /**
  * `path` words appear in order among the non-flag words. Order-only (not adjacency)
  * so global options like `aws --region x rds ...` cannot hide the subcommand.
  */
-export function hasPath(p: ParsedCommand, path: readonly string[]): boolean {
+export function hasPath(p: AiParsed, path: readonly string[]): boolean {
   let i = 0;
   for (const w of plain(p)) if (i < path.length && w.toLowerCase() === path[i]) i++;
   return i === path.length;
 }
 
-/** First non-flag word after the command (the subcommand for most CLIs). */
-export const sub = (p: ParsedCommand): string | undefined => plain(p)[0]?.toLowerCase();
+/** The subcommand, lower-cased. */
+export const sub = (p: AiParsed): string | undefined => plain(p)[0]?.toLowerCase();
+
+/** Non-flag word right after the subcommand (`npm dist-tag add` -> `add`). */
+export const sub2 = (p: AiParsed): string | undefined => plain(p)[1]?.toLowerCase();
 
 /** Value of `--name v` or `--name=v` (first occurrence), lower-cased. */
 export function flagValue(p: ParsedCommand, names: readonly string[]): string | undefined {
@@ -123,3 +152,36 @@ export const raw =
   (re: RegExp) =>
   ({ action }: MatchContext): boolean =>
     re.test(action.input);
+
+/**
+ * SQL text with comments and string/identifier literals blanked out and whitespace
+ * collapsed, so an inline comment between DISABLE and ROW cannot hide the keywords,
+ * while a quoted 'disable row level security' string does not match. Follows Postgres
+ * lexing: line comments, nested block comments, '' escapes, "idents", $tag$ bodies.
+ */
+export function sqlCode(sql: string): string {
+  const re =
+    /--[^\n]*|\/\*|'(?:[^']|'')*'?|"(?:[^"]|"")*"?|\$([A-Za-z_]\w*)?\$[\s\S]*?(?:\$\1\$|$)/g;
+  let out = "";
+  let last = 0;
+  for (let m = re.exec(sql); m; m = re.exec(sql)) {
+    out += sql.slice(last, m.index) + " ";
+    last = m[0] === "/*" ? skipBlockComment(sql, m.index) : m.index + m[0].length;
+    re.lastIndex = last;
+  }
+  return (out + sql.slice(last)).replace(/\s+/g, " ");
+}
+
+/** End index of a (possibly nested) block comment starting at `i`; end of text if unclosed. */
+function skipBlockComment(sql: string, i: number): number {
+  let depth = 0;
+  let j = i;
+  while (j < sql.length - 1) {
+    const pair = sql[j] + sql[j + 1];
+    if (pair === "/*") depth++;
+    else if (pair === "*/") depth--;
+    j += pair === "/*" || pair === "*/" ? 2 : 1;
+    if (depth === 0) return j;
+  }
+  return sql.length;
+}

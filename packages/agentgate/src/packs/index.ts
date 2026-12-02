@@ -5,10 +5,11 @@ import type { Action, Decision, Policy } from "../types.js";
 import { inlineScript, parseCommands, type SimpleCommand } from "../engine/shell.js";
 import { corePack } from "./core.js";
 import { AI_PACKS } from "./ai/index.js";
-import { COMMAND_SPECS, type CommandSpec } from "./commands.js";
-import type { CommandMatcher, FlagSpec, Pack, PackRule, ParsedCommand } from "./types.js";
+import { parseForMatch } from "./parse.js";
+import type { CommandMatcher, FlagSpec, Pack, PackRule } from "./types.js";
 
 export type * from "./types.js";
+export { expandLong, parseForMatch } from "./parse.js";
 
 /** All shipped packs. */
 export const PACKS: readonly Pack[] = [corePack, ...AI_PACKS];
@@ -24,48 +25,6 @@ export const getPack = (id: string): Pack | undefined => PACKS.find((p) => p.id 
 /** Enabled pack ids for a policy (types.ts is frozen, so `packs` is read as optional extra). */
 export const enabledPacks = (policy: Policy): readonly string[] =>
   (policy as Policy & { packs?: string[] }).packs ?? DEFAULT_PACKS;
-
-/** Option name without an attached `=value` (`--git-dir=.git` -> `--git-dir`). */
-const optName = (w: string): string => (w.startsWith("--") ? w.split("=")[0] : w);
-
-/**
- * GNU getopt_long semantics: `--rec` means `--recursive` when it is a prefix of
- * exactly one known long option. Ambiguous or unknown prefixes are left as typed.
- */
-export function expandLong(flag: string, known: readonly string[]): string {
-  const name = optName(flag);
-  if (!name.startsWith("--") || name === "--" || known.includes(name)) return name;
-  const hits = known.filter((k) => k.startsWith(name));
-  return hits.length === 1 ? hits[0] : name;
-}
-
-/**
- * Read a simple command the way the tool would: lower-cased name (case-insensitive
- * filesystems run `RM` as `rm`), global options and their values skipped before the
- * subcommand, `--` ends options, long-option prefixes expanded.
- */
-export function parseForMatch(words: string[], wantSub: boolean): ParsedCommand & { sub?: string } {
-  const name = words[0].toLowerCase();
-  const spec: CommandSpec = COMMAND_SPECS[name] ?? {};
-  const globals = spec.globalOptsWithValue ?? [];
-  const raw: string[] = [];
-  const args: string[] = [];
-  let sub: string | undefined;
-  let end = false;
-  for (let i = 1; i < words.length; i++) {
-    const w = words[i];
-    if (!end && w === "--") end = true;
-    else if (!end && w.startsWith("-") && w.length > 1) {
-      raw.push(w);
-      // A value-taking global option before the subcommand eats the next word.
-      if (wantSub && sub === undefined && globals.includes(w)) i++;
-    } else if (wantSub && sub === undefined) sub = w;
-    else args.push(w);
-  }
-  const known = (sub !== undefined ? spec.subcommands?.[sub] : undefined) ?? spec.longOptions ?? [];
-  const flags = raw.map((f) => expandLong(f, known));
-  return { words: [name, ...words.slice(1)], flags, args, sub };
-}
 
 /** `-r` also matches clustered short flags like `-rf`; longer flags match exactly (after expansion). */
 export function hasFlag(flags: string[], spec: FlagSpec): boolean {
