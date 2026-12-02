@@ -25,7 +25,13 @@ beforeAll(() => {
   symlinkSync(join(pkgRoot, "templates"), join(buildRoot, "templates"), "dir");
   execFileSync(
     process.execPath,
-    [require.resolve("typescript/bin/tsc"), "-p", join(pkgRoot, "tsconfig.json"), "--outDir", distDir],
+    [
+      require.resolve("typescript/bin/tsc"),
+      "-p",
+      join(pkgRoot, "tsconfig.json"),
+      "--outDir",
+      distDir,
+    ],
     { cwd: pkgRoot, stdio: "pipe" },
   );
   cli = join(distDir, "cli", "index.js");
@@ -41,7 +47,11 @@ function run(args: string[], dir = cwd) {
   const env = { ...process.env };
   delete env.NO_COLOR;
   delete env.FORCE_COLOR;
-  return spawnSync(process.execPath, [cli, "explain", ...args], { cwd: dir, env, encoding: "utf8" });
+  return spawnSync(process.execPath, [cli, "explain", ...args], {
+    cwd: dir,
+    env,
+    encoding: "utf8",
+  });
 }
 
 describe("parseExplainArgs", () => {

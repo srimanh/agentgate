@@ -28,6 +28,33 @@ echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tm
 | `agentgate test "<cmd>"`       | Show the decision for a shell command           |
 | `agentgate test --sql "<sql>"` | Show the decision for SQL                       |
 | `agentgate hook`               | Used by Claude Code; reads a tool call on stdin |
+| `agentgate explain "<cmd>"`    | Explain a verdict: rule, pack, why, safer path  |
+
+## `agentgate explain`
+
+```
+agentgate explain [--sql|--shell|--http] [--target <name>] [--json] "<input>"
+```
+
+Shows the verdict, the rule (and pack) that decided, why, and a safer alternative when one is known.
+
+```
+$ agentgate explain "find . -name '*.log' -delete"
+╭────────────────────────────────────────────────────────────────────────╮
+│ BLOCK                                                                  │
+├────────────────────────────────────────────────────────────────────────┤
+│ rule: pack.core.find-delete                                            │
+│ pack: core                                                             │
+│ why: "find -delete" removes every matched file with no undo            │
+│ safer: Run the same find with -print first, then delete specific paths │
+│ risk: high                                                             │
+╰────────────────────────────────────────────────────────────────────────╯
+```
+
+- In a terminal the verdict is coloured (ALLOW green, ASK yellow, BLOCK red). Set `NO_COLOR` to turn colour off.
+- When stdout is not a terminal (pipes, CI) it prints plain lines with no box or colour.
+- `--json` prints the full explanation object (`decision`, `pack`, `rule`, `reason`, `saferAlternative`).
+- Exit code: `0` allow, `2` ask, `1` block. An invalid `agentgate.yaml` prints a clean error and exits `1`.
 
 ## What it blocks by default
 

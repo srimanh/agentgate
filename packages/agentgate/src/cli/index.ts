@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { InitError, runInit } from "./init.js";
 import { runHook } from "./hook.js";
+import { runExplain } from "./explain.js";
 import { decide } from "../engine/index.js";
 import { loadPolicy, PolicyError } from "../policy.js";
 import type { Tool } from "../types.js";
@@ -22,6 +23,8 @@ async function main() {
       console.log(`${d.decision.toUpperCase()}  [${d.rule}]  ${d.reason}`);
       return;
     }
+    case "explain":
+      return runExplain(args);
     case "packs":
       if (args[0] !== "list") {
         console.error("Usage: agentgate packs list");
@@ -35,7 +38,7 @@ async function main() {
       process.exitCode = 1;
       return;
     default:
-      console.log("Usage: agentgate <init|hook|test|packs|proxy>");
+      console.log("Usage: agentgate <init|hook|test|explain|packs|proxy>");
   }
 }
 main().catch((e) => {
