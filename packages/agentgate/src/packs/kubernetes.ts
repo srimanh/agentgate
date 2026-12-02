@@ -2,10 +2,58 @@
  * `kubernetes` pack: kubectl and helm operations that delete or evict workloads.
  * Written from kubernetes.io and helm.sh reference docs.
  */
-import { cmd, flag, op } from "./match.js";
+import { cmd, flag, type Parsed } from "./match.js";
 import type { Pack } from "./types.js";
 
-const NS = new Set(["ns", "namespace", "namespaces"]);
+/** Namespace kinds; `project` is OpenShift's namespace wrapper (`oc delete project`). */
+const NS = new Set(["ns", "namespace", "namespaces", "project", "projects"]);
+const CLUSTER_SCOPED =
+  /^(pv|persistentvolumes?|crds?|customresourcedefinitions?|nodes?|pvc|persistentvolumeclaims?)$/;
+
+/** `kubectl delete` options whose value is the next word (so it is not the resource). */
+const DELETE_VALUE_OPTS = new Set([
+  "-f",
+  "--filename",
+  "-k",
+  "--kustomize",
+  "-l",
+  "--selector",
+  "--field-selector",
+  "-o",
+  "--output",
+  "--grace-period",
+  "--timeout",
+  "--cascade",
+  "--wait",
+]);
+
+/** Manifest-driven delete: what gets deleted is in a file we cannot see. */
+const fromManifest = (p: Parsed): boolean =>
+  p.words.some((w) => /^(-f|--filename|-k|--kustomize)(=|$)/.test(w) || /^-[fk].+/.test(w));
+
+/**
+ * Resource kinds named by a `kubectl delete` line, normalised the way the API
+ * server reads them: comma lists split (`pod,ns`), `/name` and `.version.group`
+ * suffixes dropped (`ns/prod`, `namespaces.v1`), lower-cased.
+ */
+export function deleteKinds(p: Parsed): string[] {
+  const at = p.words.indexOf(p.sub ?? "", 1);
+  for (let i = at + 1; at > 0 && i < p.words.length; i++) {
+    const w = p.words[i];
+    if (w === "--") return [];
+    if (w.startsWith("-")) {
+      if (DELETE_VALUE_OPTS.has(w)) i++;
+      continue;
+    }
+    return w
+      .toLowerCase()
+      .split(",")
+      .map((r) => r.split("/")[0].split(".")[0]);
+  }
+  return [];
+}
+const deletes = (p: Parsed, kind: (k: string) => boolean): boolean =>
+  p.sub === "delete" && !isDryRun(p) && deleteKinds(p).some(kind);
 const kubectl = (pred: Parameters<typeof cmd>[1]) => cmd(["kubectl", "oc"], pred);
 const isDryRun = (p: { flags: string[]; words: string[] }): boolean =>
   p.words.some((w) => /^--dry-run(=(client|server))?$/.test(w));
@@ -17,18 +65,19 @@ export const kubernetesPack: Pack = {
     {
       id: "delete-namespace",
       tool: "shell",
-      match: kubectl(
-        (p) =>
-          p.sub === "delete" &&
-          (NS.has(op(p)) || /^(ns|namespaces?)\//.test(op(p))) &&
-          !isDryRun(p),
-      ),
+      match: kubectl((p) => deletes(p, (k) => NS.has(k))),
       decision: "block",
       risk: "high",
       reason: "Deleting a namespace deletes every resource inside it",
       references: ["https://kubernetes.io/docs/reference/kubectl/generated/kubectl_delete/"],
       examples: {
-        block: ["kubectl delete ns production", "kubectl --context prod delete namespace payments"],
+        block: [
+          "kubectl delete ns production",
+          "kubectl --context prod delete namespace payments",
+          "kubectl delete pod,ns prod",
+          "kubectl delete namespaces.v1 prod",
+          "oc delete project prod",
+        ],
         allow: ["kubectl get ns", "kubectl delete ns x --dry-run=client"],
       },
     },
@@ -55,14 +104,7 @@ export const kubernetesPack: Pack = {
     {
       id: "delete-cluster-scoped",
       tool: "shell",
-      match: kubectl(
-        (p) =>
-          p.sub === "delete" &&
-          /^(pv|persistentvolumes?|crd|crds|customresourcedefinitions?|nodes?|pvc|persistentvolumeclaims?)(\/|$)/.test(
-            op(p),
-          ) &&
-          !isDryRun(p),
-      ),
+      match: kubectl((p) => deletes(p, (k) => CLUSTER_SCOPED.test(k))),
       decision: "block",
       risk: "high",
       reason: "Deleting volumes, CRDs or nodes can destroy data or every custom resource",
@@ -73,6 +115,20 @@ export const kubernetesPack: Pack = {
           "kubectl delete crd certificates.cert-manager.io",
         ],
         allow: ["kubectl get pvc", "kubectl describe crd certificates.cert-manager.io"],
+      },
+    },
+    {
+      id: "delete-from-manifest",
+      tool: "shell",
+      match: kubectl((p) => p.sub === "delete" && fromManifest(p) && !isDryRun(p)),
+      decision: "ask",
+      risk: "medium",
+      reason: "Deletes whatever the manifest lists; its contents are not visible here",
+      saferAlternative: "Run with --dry-run=client first and review the list",
+      references: ["https://kubernetes.io/docs/reference/kubectl/generated/kubectl_delete/"],
+      examples: {
+        block: ["kubectl delete -f ns.yaml", "kubectl delete -k overlays/prod"],
+        allow: ["kubectl apply -f ns.yaml", "kubectl delete -f ns.yaml --dry-run=client"],
       },
     },
     {
