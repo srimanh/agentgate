@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { handleGetApproval } from "@/lib/approvals";
 
 // API-3: hook polls this until approved / denied / expired.
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const runtime = "nodejs";
+
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return NextResponse.json({ id, status: "pending" });
+  return handleGetApproval(req, id);
 }
