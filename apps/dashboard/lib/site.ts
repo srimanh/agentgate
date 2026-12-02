@@ -27,7 +27,7 @@ export const site = {
   ],
   nav: [
     { label: "Product", href: "#product" },
-    { label: "Playground", href: "#replay" },
+    { label: "Playground", href: "#playground" },
     { label: "Dashboard", href: "/dashboard" },
     { label: "GitHub", href: "https://github.com/srimanh/agentgate" },
   ],
