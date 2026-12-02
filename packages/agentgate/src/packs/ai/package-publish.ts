@@ -3,7 +3,7 @@
  * every downstream user (supply-chain blast radius). Written from registry CLI docs.
  */
 import type { Pack } from "../types.js";
-import { cmd, hasPath, sh, sub } from "./helpers.js";
+import { cmd, hasPath, sh, sub, sub2 } from "./helpers.js";
 
 export const packagePublishPack: Pack = {
   id: "package-publish",
@@ -14,7 +14,9 @@ export const packagePublishPack: Pack = {
       tool: "shell",
       match: sh(
         ["npm", "pnpm", "yarn", "bun"],
-        (p) => sub(p) === "publish" || hasPath(p, ["npm", "publish"]),
+        (p) =>
+          (sub(p) === "publish" || hasPath(p, ["npm", "publish"])) &&
+          !p.flags.includes("--dry-run"),
       ),
       decision: "ask",
       risk: "high",
@@ -23,7 +25,42 @@ export const packagePublishPack: Pack = {
       references: ["https://docs.npmjs.com/cli/commands/npm-publish"],
       examples: {
         block: ["npm publish --access public", "pnpm publish -r", "yarn npm publish"],
-        allow: ["npm pack", "npm view react version"],
+        allow: ["npm pack", "npm view react version", "npm publish --dry-run"],
+      },
+    },
+    {
+      id: "npm-dist-tag",
+      tool: "shell",
+      match: sh(
+        ["npm", "pnpm", "yarn"],
+        (p) => sub(p) === "dist-tag" && ["add", "rm"].includes(sub2(p) ?? ""),
+      ),
+      decision: "ask",
+      risk: "high",
+      reason:
+        "Moving a dist-tag (e.g. latest) changes what every user installs, with no new publish",
+      references: ["https://docs.npmjs.com/cli/commands/npm-dist-tag"],
+      examples: {
+        block: ["npm dist-tag add mylib@1.0.1 latest", "npm --registry x dist-tag rm mylib beta"],
+        allow: ["npm dist-tag ls mylib", "npm view mylib dist-tags"],
+      },
+    },
+    {
+      id: "nuget-push",
+      tool: "shell",
+      match: sh(["dotnet", "nuget"], (p) =>
+        hasPath(p, p.words[0] === "dotnet" ? ["nuget", "push"] : ["push"]),
+      ),
+      decision: "ask",
+      risk: "high",
+      reason: "nuget push publishes this package to every NuGet consumer",
+      references: ["https://learn.microsoft.com/dotnet/core/tools/dotnet-nuget-push"],
+      examples: {
+        block: [
+          "dotnet nuget push pkg.1.0.0.nupkg -s https://api.nuget.org/v3/index.json",
+          "nuget push x.nupkg",
+        ],
+        allow: ["dotnet pack", "dotnet nuget list source"],
       },
     },
     {
@@ -56,7 +93,7 @@ export const packagePublishPack: Pack = {
         "https://docs.astral.sh/uv/guides/package/",
       ],
       examples: {
-        block: ["twine upload dist/*", "uv publish", "poetry publish --build"],
+        block: ["twine upload dist/*", "python -m twine upload dist/*", "uv publish"],
         allow: ["twine check dist/*", "uv build"],
       },
     },

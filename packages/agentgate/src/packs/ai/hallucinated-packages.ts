@@ -3,15 +3,21 @@
  * ("slopsquatting"; ~20% of sampled packages were hallucinated, arXiv 2406.10279).
  * We cannot know if a name is real offline, so we gate installs that skip review.
  */
-import type { Pack, ParsedCommand } from "../types.js";
-import { sh, sub } from "./helpers.js";
+import type { Pack } from "../types.js";
+import { type AiParsed, sh, sub } from "./helpers.js";
 
 const PAPER = "https://arxiv.org/abs/2406.10279";
 const INSTALL = new Set(["install", "i", "add"]);
 
-/** `npm|pnpm|yarn|bun|pip|uv pip` install subcommand. */
-const isInstall = (p: ParsedCommand): boolean =>
-  INSTALL.has(sub(p) ?? "") || (p.words[1] === "pip" && p.words[2] === "install");
+/** `npm|pnpm|yarn|bun|pip` install subcommand (`uv pip` and `python -m pip` arrive as pip). */
+const isInstall = (p: AiParsed): boolean => INSTALL.has(sub(p) ?? "");
+
+/**
+ * Non-registry source: URL, git ref, or GitHub `user/repo` shorthand (npm resolves
+ * that to GitHub). Scoped names (`@scope/pkg`) and local paths stay registry/local.
+ */
+const OFF_REGISTRY = /^(https?:|git\+|git:|github:|[\w.-]+\/[\w.-]+(#.*)?$)/i;
+const isOffRegistry = (a: string): boolean => OFF_REGISTRY.test(a) && !/^\.{0,2}\//.test(a);
 
 export const hallucinatedPackagesPack: Pack = {
   id: "hallucinated-packages",
@@ -21,12 +27,14 @@ export const hallucinatedPackagesPack: Pack = {
       id: "npx-auto-yes",
       tool: "shell",
       match: sh(
-        ["npx", "npm", "pnpm", "bunx"],
+        ["npx", "npm", "pnpm", "bunx", "yarn"],
         (p) =>
-          (p.words[0] === "npx" ||
+          // `yarn dlx` never prompts, so it is always the auto-yes form.
+          (p.words[0] === "yarn" && sub(p) === "dlx") ||
+          ((p.words[0] === "npx" ||
             p.words[0] === "bunx" ||
             ["exec", "x", "dlx"].includes(sub(p) ?? "")) &&
-          p.flags.some((f) => f === "-y" || f === "--yes"),
+            p.flags.some((f) => f === "-y" || f === "--yes")),
       ),
       decision: "ask",
       risk: "medium",
@@ -34,14 +42,14 @@ export const hallucinatedPackagesPack: Pack = {
       saferAlternative: "Verify the package on npmjs.com, add it to package.json, then run it",
       references: [PAPER, "https://docs.npmjs.com/cli/commands/npx"],
       examples: {
-        block: ["npx -y create-some-app", "npm exec --yes left-pad-cli"],
+        block: ["npx -y create-some-app", "npm exec --yes left-pad-cli", "yarn dlx some-cli"],
         allow: ["npx tsc --noEmit", "npx --no-install vitest"],
       },
     },
     {
       id: "extra-index-url",
       tool: "shell",
-      match: sh(["pip", "pip3", "uv"], (p) =>
+      match: sh(["pip", "pip3"], (p) =>
         p.flags.some((f) => f === "--extra-index-url" || f === "--index-url" || f === "-i"),
       ),
       decision: "ask",
@@ -61,8 +69,8 @@ export const hallucinatedPackagesPack: Pack = {
       id: "install-from-url",
       tool: "shell",
       match: sh(
-        ["npm", "pnpm", "yarn", "bun", "pip", "pip3", "uv"],
-        (p) => isInstall(p) && p.args.some((a) => /^(https?:|git\+|git:|github:)/i.test(a)),
+        ["npm", "pnpm", "yarn", "bun", "pip", "pip3"],
+        (p) => isInstall(p) && p.args.some(isOffRegistry),
       ),
       decision: "ask",
       risk: "medium",
@@ -72,8 +80,9 @@ export const hallucinatedPackagesPack: Pack = {
         block: [
           "npm install https://example.com/pkg.tgz",
           "pip install git+https://github.com/someone/thing",
+          "npm install someone/thing",
         ],
-        allow: ["npm install react", "pip install ./local-pkg"],
+        allow: ["npm install react", "pip install ./local-pkg", "npm i @scope/pkg"],
       },
     },
     {
@@ -92,6 +101,7 @@ export const hallucinatedPackagesPack: Pack = {
         block: [
           "pip install --break-system-packages hugface",
           "pip3 install foo --break-system-packages",
+          "python3 -m pip install --break-system-packages foo",
         ],
         allow: ["pip install foo", "python -m venv .venv"],
       },
