@@ -4,6 +4,13 @@ export const site = {
   version: "v0.1.0",
   repo: "https://github.com/srimanh/agentgate",
   install: "npx agentgate init",
+  team: "Team Kill Switch",
+  event: "Kalvium SolveX Hackathon 2026",
+  members: [
+    { name: "Sriman", gh: "srimanh" },
+    { name: "Abhinivesh", gh: "ABHISA888" },
+    { name: "Deva Harsheni", gh: "Harsheni10160" },
+  ],
   coords: "11.0168° N 76.9558° E · Coimbatore",
   metrics: [
     { label: "verdicts", value: "allow · ask · block" },

@@ -4,6 +4,7 @@ import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { MobileMenu } from "@/components/landing/MobileMenu";
 import { SmoothScroll } from "@/components/landing/SmoothScroll";
+import { Motion } from "@/components/landing/v3/Motion";
 import { replay } from "@/components/landing/replay";
 import { CaseFile } from "@/components/landing/v2/CaseFile";
 import { Evidence } from "@/components/landing/v2/Evidence";
@@ -30,6 +31,7 @@ export default function Home() {
       <BootScreen lines={BOOT} />
       <SmoothScroll />
       <ScrollFx />
+      <Motion />
       <GridBackground />
       <a
         href="#main"
@@ -49,7 +51,13 @@ export default function Home() {
               <span className="bg-ask" />
               <span className="bg-block" />
             </span>
-            {site.name}
+            <span>
+              {site.name}{" "}
+              <span className="font-mono text-[11px] font-normal tracking-label text-label">
+                {site.version}
+                <span className="max-sm:hidden"> · by {site.team}</span>
+              </span>
+            </span>
           </Link>
           <nav aria-label="Primary" className="hidden md:block">
             <ul className="flex items-center gap-7">
@@ -58,7 +66,7 @@ export default function Home() {
                   <a
                     href={n.href}
                     {...(external(n.href) ? { target: "_blank", rel: "noreferrer" } : {})}
-                    className="ag-label inline-flex min-h-11 items-center transition-colors hover:text-text"
+                    className="ag-label relative inline-flex min-h-11 items-center transition-colors after:absolute after:inset-x-0 after:bottom-2.5 after:h-px after:origin-left after:scale-x-0 after:bg-text after:transition-transform hover:text-text hover:after:scale-x-100 focus-visible:text-text"
                   >
                     {n.label}
                   </a>
@@ -100,7 +108,9 @@ export default function Home() {
                 <CopyCommand command={site.install} />
                 <Link
                   href="/dashboard"
-                  className="ag-label border border-line px-4 py-3.5 text-text transition-colors hover:border-text"
+                  data-magnetic
+                  data-cursor="OPEN"
+                  className="ag-label border border-line px-4 py-3.5 text-text transition-colors hover:border-text hover:bg-text hover:text-bg active:scale-95"
                 >
                   Open dashboard →
                 </Link>
@@ -190,6 +200,38 @@ export default function Home() {
             <p>{site.coords}</p>
             <p>MIT licensed</p>
           </div>
+        </div>
+        <div className="mx-auto max-w-7xl border-t border-line px-5 py-12 sm:px-8">
+          <p className="ag-label">Credits</p>
+          <p
+            data-split
+            className="mt-4 font-cond text-4xl font-bold uppercase leading-[0.95] sm:text-6xl lg:text-7xl"
+          >
+            Built by <span className="text-block">{site.team}</span>
+          </p>
+          <p className="mt-5 max-w-4xl font-display text-xl leading-snug text-text sm:text-2xl">
+            {site.members.map((m) => m.name).join(" · ")}, {site.event}
+          </p>
+          <ul className="mt-6 flex flex-wrap gap-3">
+            {site.members.map((m) => (
+              <li key={m.gh}>
+                <a
+                  href={`https://github.com/${m.gh}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-cursor="GITHUB"
+                  className="ag-label inline-flex min-h-11 items-center gap-2 border border-line px-3 text-text transition hover:-translate-y-0.5 hover:border-text active:translate-y-0"
+                >
+                  @{m.gh} ↗
+                </a>
+              </li>
+            ))}
+            <li>
+              <span className="ag-label inline-flex min-h-11 items-center px-3">
+                {site.name} {site.version}
+              </span>
+            </li>
+          </ul>
         </div>
       </footer>
     </>

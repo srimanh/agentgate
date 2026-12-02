@@ -43,7 +43,7 @@ export function Install() {
         </p>
         <h2
           id="install-h"
-          data-fx="rise"
+          data-split
           className="mt-8 font-cond text-[2.6rem] font-bold uppercase leading-[0.92] sm:text-6xl lg:text-7xl"
         >
           Put a gate in front of your agent <span className="text-allow">today.</span>
@@ -52,7 +52,7 @@ export function Install() {
           {STEPS.map((s) => (
             <li
               key={s.n}
-              className="flex flex-col gap-4 border-line bg-surface p-6 max-md:[&:not(:last-child)]:border-b md:[&:not(:last-child)]:border-r"
+              className="flex flex-col gap-4 border-line bg-surface p-6 transition-colors hover:bg-[#121214] max-md:[&:not(:last-child)]:border-b md:[&:not(:last-child)]:border-r"
             >
               <span className="font-cond text-6xl font-bold leading-none text-amber">{s.n}</span>
               <h3 className="font-cond text-2xl font-bold uppercase">{s.t}</h3>
@@ -72,6 +72,7 @@ export function Install() {
           <CopyCommand command={site.install} />
           <Link
             href="/dashboard"
+            data-magnetic
             className="ag-label border border-text bg-text px-5 py-3.5 font-bold text-bg transition-colors hover:bg-transparent hover:text-text"
           >
             Open dashboard →
@@ -80,6 +81,8 @@ export function Install() {
             href={site.repo}
             target="_blank"
             rel="noreferrer"
+            data-magnetic
+            data-cursor="STAR"
             className="ag-label border border-line px-5 py-3.5 text-text transition-colors hover:border-text"
           >
             Star on GitHub ↗
