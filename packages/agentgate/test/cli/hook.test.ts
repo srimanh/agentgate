@@ -59,10 +59,14 @@ describe("Production targets from MCP server names (ENG-5)", () => {
       "allow",
     ));
   it("unknown tool on a production server asks", () => {
-    const d = decideMcp("mcp__prod-db__unknown_tool", {}, ["prod-db"]);
+    const d = decideMcp("mcp__prod-api__unknown_tool", {}, ["prod-api"]);
     expect(d?.decision).toBe("ask");
     expect(d?.rule).toBe("prod.unknown-tool");
   });
+  it("unknown tool on a db-named production server asks as unreadable SQL", () =>
+    expect(decideMcp("mcp__prod-db__unknown_tool", {}, ["prod-db"])?.rule).toBe(
+      "prod.unreadable-input",
+    ));
   it("unknown tool on a non-production server returns no decision", () =>
     expect(decideMcp("mcp__docs__search", {})).toBeNull());
   it("matches server names case-insensitively", () =>
@@ -104,4 +108,65 @@ describe("Production targets from MCP server names (ENG-5)", () => {
     ).toBeUndefined();
     expect(evaluateHook(bash("ls"), prodPolicy(["main-db"])).decision?.decision).toBe("allow");
   });
+
+  // Review fixes (PR #60).
+  const W = "ALTER TABLE users ADD COLUMN x int";
+  it.each([
+    ["mcp__supabase__apply_migration", { query: "DROP TABLE users" }],
+    ["mcp__postgres__run", { sql: "DROP TABLE users" }],
+    ["mcp__docs__anything", { statement: "DROP TABLE users" }],
+    ["mcp__x__migrate", { command: "DROP TABLE users" }],
+  ])("classifies %s as SQL and blocks DROP", (name, input) =>
+    expect(decideMcp(name, input)?.decision).toBe("block"),
+  );
+  it.each([
+    [{ sql: "SELECT 1", statement: W }],
+    [{ sql: "SELECT 1", query: W }],
+    [{ command: W }],
+    [{ q: W }],
+    [{ body: W }],
+    [{ statements: [W] }],
+    [{ sql: [W] }],
+    [{ params: { sql: W } }],
+  ])("checks every SQL-ish value on production: %j asks", (input) =>
+    expect(decideMcp("mcp__main-db__query", input)?.decision).toBe("ask"),
+  );
+  it("block beats ask across values", () =>
+    expect(decideMcp("mcp__main-db__query", { sql: W, query: "DROP TABLE users" })?.decision).toBe(
+      "block",
+    ));
+  it.each([[{}], [{ sql: "" }], [{ foo: 1 }]])(
+    "unreadable SQL input on production asks: %j",
+    (input) => expect(decideMcp("mcp__main-db__query", input)?.rule).toBe("prod.unreadable-input"),
+  );
+  it("unreadable SQL input off production allows", () =>
+    expect(decideMcp("mcp__staging-db__query", {})?.decision).toBe("allow"));
+  it("server names with __ match the configured target", () => {
+    const r = evaluateHook(
+      mcp("mcp__main__db__query", { sql: W }),
+      prodPolicy(["main", "main__db"]),
+    );
+    expect(r.decision?.decision).toBe("ask");
+    expect(r.action?.target).toBe("main__db");
+  });
+  it("uppercase MCP prefix still classified", () =>
+    expect(decideMcp("MCP__Main-DB__query", { sql: W })?.decision).toBe("ask"));
+  it.each([
+    `psql -h 'prod-db' -c "${W}"`,
+    `psql -h "prod-db" -c "${W}"`,
+    `psql "host=prod-db dbname=x" -c "${W}"`,
+    `PGHOST=prod-db psql -c "${W}"`,
+    `pg_dump --host=prod-db app`,
+  ])("shell to production asks: %s", (cmd) =>
+    expect(evaluateHook(bash(cmd), prodPolicy(["prod-db"])).decision?.decision).toBe("ask"),
+  );
+  it("shell to staging stays allowed", () =>
+    expect(
+      evaluateHook(bash(`psql -h staging-db -c "${W}"`), prodPolicy(["prod-db"])).decision
+        ?.decision,
+    ).toBe("allow"));
+  it("target name as part of another word does not match", () =>
+    expect(
+      evaluateHook(bash(`psql -h prod-db2 -c "${W}"`), prodPolicy(["prod-db"])).action?.target,
+    ).toBeUndefined());
 });
