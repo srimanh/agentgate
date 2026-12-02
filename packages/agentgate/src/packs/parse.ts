@@ -9,8 +9,12 @@ import type { CommandMatcher, FlagSpec, ParsedCommand } from "./types.js";
 /** Same cap as checkShell: deeper nesting is already reported as opaque. */
 const MAX_DEPTH = 3;
 
-/** Option name without an attached `=value` (`--git-dir=.git` -> `--git-dir`). */
-const optName = (w: string): string => (w.startsWith("--") ? w.split("=")[0] : w);
+/**
+ * Option name without an attached `=value` (`--git-dir=.git` -> `--git-dir`,
+ * `-destroy=true` -> `-destroy`). Go-flag tools (terraform, kubectl) accept
+ * `=value` on single-dash options too, so both forms are stripped.
+ */
+const optName = (w: string): string => w.split("=")[0];
 
 /**
  * GNU getopt_long semantics: `--rec` means `--recursive` when it is a prefix of
@@ -32,6 +36,7 @@ export function parseForMatch(words: string[], wantSub: boolean): ParsedCommand 
   const name = words[0].toLowerCase();
   const spec: CommandSpec = COMMAND_SPECS[name] ?? {};
   const globals = spec.globalOptsWithValue ?? [];
+  const prefixes = spec.prefixWords ?? [];
   const raw: string[] = [];
   const args: string[] = [];
   let sub: string | undefined;
@@ -43,7 +48,8 @@ export function parseForMatch(words: string[], wantSub: boolean): ParsedCommand 
       raw.push(w);
       // A value-taking global option before the subcommand eats the next word.
       if (wantSub && sub === undefined && globals.includes(w)) i++;
-    } else if (wantSub && sub === undefined) sub = w;
+    } else if (wantSub && sub === undefined && prefixes.includes(w.toLowerCase())) continue;
+    else if (wantSub && sub === undefined) sub = w;
     else args.push(w);
   }
   const known = (sub !== undefined ? spec.subcommands?.[sub] : undefined) ?? spec.longOptions ?? [];
@@ -77,6 +83,36 @@ export function shellMatches(m: CommandMatcher, cmd: string, depth = 0): boolean
     if (commandMatches(m, c)) return true;
     const inner = inlineScript(c.words);
     return inner !== undefined && shellMatches(m, inner, depth + 1);
+  });
+}
+
+/**
+ * Text piped into each command's stdin: the arguments of the commands before it
+ * in the same pipeline (`echo FLUSHALL | redis-cli` -> "FLUSHALL"). A DB CLI
+ * executes stdin as statements, so rules must read it like an `--eval` script.
+ */
+export function withStdin(cmds: SimpleCommand[]): { c: SimpleCommand; stdin: string }[] {
+  let upstream: string[] = [];
+  return cmds.map((c) => {
+    const stdin = c.piped ? upstream.join("\n") : "";
+    upstream = c.piped ? [...upstream, c.words.slice(1).join(" ")] : [c.words.slice(1).join(" ")];
+    return { c, stdin };
+  });
+}
+
+/**
+ * Like someCommand, but `pred` also gets the piped stdin text.
+ */
+export function someCommandStdin(
+  cmd: string,
+  pred: (c: SimpleCommand, stdin: string) => boolean,
+  depth = 0,
+): boolean {
+  if (depth > MAX_DEPTH) return false;
+  return withStdin(parseCommands(cmd)).some(({ c, stdin }) => {
+    if (pred(c, stdin)) return true;
+    const inner = inlineScript(c.words);
+    return inner !== undefined && someCommandStdin(inner, pred, depth + 1);
   });
 }
 

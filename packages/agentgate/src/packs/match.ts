@@ -2,11 +2,14 @@
  * Helpers for infra packs whose rules span several program names (`terraform`
  * and `tofu`, `docker compose` and `docker-compose`) or two-level subcommands.
  */
-import { parseForMatch, someCommand } from "./parse.js";
+import { parseForMatch, someCommandStdin } from "./parse.js";
 import type { MatchContext, ParsedCommand } from "./types.js";
 
-/** Parsed command with its subcommand (first non-flag word after global options). */
-export type Parsed = ParsedCommand & { sub?: string };
+/**
+ * Parsed command with its subcommand (first non-flag word after global options)
+ * and the text piped into its stdin ("" when not piped).
+ */
+export type Parsed = ParsedCommand & { sub?: string; stdin: string };
 
 /**
  * Function matcher: some simple command (recursing into `bash -c`) is one of
@@ -15,9 +18,9 @@ export type Parsed = ParsedCommand & { sub?: string };
 export const cmd =
   (names: readonly string[], pred: (p: Parsed) => boolean) =>
   ({ action }: MatchContext): boolean =>
-    someCommand(action.input, (c) => {
+    someCommandStdin(action.input, (c, stdin) => {
       if (!names.includes(c.words[0].toLowerCase())) return false;
-      const p = parseForMatch(c.words, true);
+      const p = { ...parseForMatch(c.words, true), stdin };
       if (p.flags.includes("--help") || p.flags.includes("--version")) return false;
       return pred(p);
     });
@@ -32,3 +35,13 @@ export const short = (p: Parsed, letter: string): boolean =>
 
 /** First argument after the subcommand, lower-cased (e.g. `rm` in `aws s3 rm`). */
 export const op = (p: Parsed): string => (p.args[0] ?? "").toLowerCase();
+
+/**
+ * Boolean flag set to true: `-destroy`, `--destroy`, `-destroy=true`. An explicit
+ * `=false`/`=0` turns it off (Go flag semantics), so it does not count.
+ */
+export const boolFlag = (p: Parsed, name: string): boolean =>
+  p.words.some((w) => {
+    const m = new RegExp(`^--?${name}(?:=(.*))?$`).exec(w);
+    return m !== null && !/^(false|0)$/i.test(m[1] ?? "");
+  });
