@@ -17,6 +17,8 @@ Claude Code ──PreToolUse hook──► agentgate CLI ──► engine.decide
 | Shell rules | `src/engine/shell.ts` | yes |
 | Secrets rules | `src/engine/secrets.ts` | yes |
 | Loop breaker | `src/engine/budget.ts` | state injected |
+| Rule packs (data + evaluator) | `src/packs/*.ts` | yes |
+| Explain (pack/rule/safer alternative) | `src/engine/explain.ts` | yes |
 | Orchestration | `src/engine/index.ts` | yes |
 | Claude Code adapter | `src/cli/hook.ts` | `evaluateHook` pure, `runHook` IO |
 

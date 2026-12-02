@@ -15,6 +15,7 @@ import { checkShell } from "./shell.js";
 import { checkSecrets } from "./secrets.js";
 import { checkBudget } from "./budget.js";
 import { isProductionTarget } from "./targets.js";
+import { enabledPacks, evaluatePacks } from "../packs/index.js";
 
 /**
  * The brain. Deterministic: rules decide, AI only explains (later).
@@ -32,6 +33,8 @@ export function decide(a: Action, policy: Policy, budgetStore?: Map<string, numb
     if (m) checks.push(checkSql(m[1], policy, a.target));
   }
   if (a.tool === "http") checks.push(checkSecrets(a.input, policy));
+  // PACK-0: enabled packs run after built-in rules, so built-in ids win ties.
+  checks.push(evaluatePacks(a, enabledPacks(policy)));
   checks.push(checkBudget(a, policy, budgetStore));
 
   const hit = checks.find((d) => d && d.decision === "block");

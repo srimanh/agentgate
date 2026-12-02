@@ -9,6 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument, LineCounter, isNode, type Document } from "yaml";
 import type { Policy } from "./types.js";
+import { getPack } from "./packs/index.js";
 
 /** Where in the file an error points. 1-based, like editors show it. */
 export interface Position {
@@ -108,7 +109,16 @@ export function validatePolicy(raw: unknown): Policy {
   const max = p.rules.budget?.max_repeats;
   if (!Number.isInteger(max) || max < 1)
     throw fail("rules.budget.max_repeats", "a positive integer", max);
+  validatePacks((p as { packs?: unknown }).packs);
   return p;
+}
+
+/** PACK-0: optional `packs` list; an unknown id is an error, never ignored. */
+function validatePacks(packs: unknown): void {
+  if (packs === undefined) return;
+  if (!isStrArr(packs)) throw fail("packs", "a list of pack ids", packs);
+  const bad = packs.find((id) => !getPack(id));
+  if (bad !== undefined) throw new PolicyError("packs", `has unknown pack ${found(bad)}`);
 }
 
 /**
