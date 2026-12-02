@@ -14,9 +14,7 @@ describe("Production approval", () => {
   it("matches production targets case-insensitively", () =>
     expect(run(action("sql", "UPDATE t SET a=1 WHERE id=1", "PROD-DB")).decision).toBe("ask"));
   it("allows writes on a non-production target", () =>
-    expect(run(action("sql", "UPDATE t SET a=1 WHERE id=1", "staging-db")).decision).toBe(
-      "allow",
-    ));
+    expect(run(action("sql", "UPDATE t SET a=1 WHERE id=1", "staging-db")).decision).toBe("allow"));
 });
 
 describe("Loop breaker", () => {

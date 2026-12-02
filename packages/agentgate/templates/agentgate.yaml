@@ -2,8 +2,8 @@
 version: 1
 project: my-project
 
-# Targets marked production need human approval for any write.
-production_targets:
+# Production = MCP server names from .mcp.json (mcp__<server>__<tool>); writes and unknown tools ask.
+production_targets: # exact, case-insensitive; a name with "prod" is NOT production unless listed
   - prod-db
 
 approval:

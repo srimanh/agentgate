@@ -75,9 +75,8 @@ describe("Production targets from MCP server names (ENG-5)", () => {
     ).toBe("ask"));
   it("handles underscores in server and tool names", () =>
     expect(
-      decideMcp("mcp__main_db__execute_sql", { statement: "DELETE FROM t WHERE id=1" }, [
-        "main_db",
-      ])?.decision,
+      decideMcp("mcp__main_db__execute_sql", { statement: "DELETE FROM t WHERE id=1" }, ["main_db"])
+        ?.decision,
     ).toBe("ask"));
   it("reads statement as SQL", () =>
     expect(toAction({ tool_name: "mcp__x__execute", tool_input: { statement: "S" } })?.input).toBe(
@@ -100,7 +99,9 @@ describe("Production targets from MCP server names (ENG-5)", () => {
       evaluateHook(bash("echo main-db"), prodPolicy(["main-db"])).action?.target,
     ).toBeUndefined());
   it("non-MCP tools are unaffected", () => {
-    expect(toAction({ tool_name: "Write", tool_input: { file_path: "a" } })?.target).toBeUndefined();
+    expect(
+      toAction({ tool_name: "Write", tool_input: { file_path: "a" } })?.target,
+    ).toBeUndefined();
     expect(evaluateHook(bash("ls"), prodPolicy(["main-db"])).decision?.decision).toBe("allow");
   });
 });
