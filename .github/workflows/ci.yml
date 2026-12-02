@@ -31,3 +31,10 @@ jobs:
           node packages/agentgate/dist/cli/index.js test "ls -la" | grep -q ALLOW
       - name: Build dashboard
         run: npm run build -w dashboard
+      - name: Vercel-style build (apps/dashboard only, install from root)
+        # Vercel builds with Root Directory = apps/dashboard. Reproduce that so a
+        # missing workspace dependency fails CI instead of silently breaking deploys.
+        run: |
+          rm -rf apps/dashboard/.next
+          cd apps/dashboard && node -e "const v=require('./vercel.json');if(!v.installCommand.includes('npm ci'))process.exit(1)"
+          npx next build
