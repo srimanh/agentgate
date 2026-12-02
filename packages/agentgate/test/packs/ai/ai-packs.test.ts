@@ -97,7 +97,7 @@ describe("helpers", () => {
   it("commandsIn recurses into bash -c and keeps runner form", () => {
     const names = commandsIn("bash -c 'npx -y foo'").map((p) => p.words[0]);
     expect(names).toEqual(["bash", "foo", "npx"]);
-    expect(commandsIn("a -- -b")[0]).toMatchObject({ flags: [], args: ["-b"] });
+    expect(commandsIn("a -- -b")[0]).toMatchObject({ flags: [], sub: "-b" });
   });
   it("commandsIn stops past the nesting cap", () => {
     const deep = `bash -c "bash -c 'bash -c \\"bash -c \\\\\\"bash -c x\\\\\\"\\"'"`;
@@ -113,5 +113,93 @@ describe("helpers", () => {
     const p = { words: ["aws", "--region", "x", "rds", "delete-db-snapshot"], flags: [], args: [] };
     expect(hasPath(p, ["rds", "delete-db-snapshot"])).toBe(true);
     expect(hasPath(p, ["delete-db-snapshot", "rds"])).toBe(false);
+  });
+});
+
+/** PR #101 review repros: each must hold with the named pack enabled. */
+describe("review repros (PR #101)", () => {
+  const cases: [string, string, "block" | "ask" | "allow"][] = [
+    // 1. shared matcher: global options with values
+    ["vercel --token x rm my-app", "vibe-platforms", "block"],
+    ["vercel --scope team --token=x remove my-app", "vibe-platforms", "block"],
+    ["vercel -A cfg.json rm my-app", "vibe-platforms", "block"],
+    ["npm --registry x publish", "package-publish", "ask"],
+    ["npm -w pkg publish", "package-publish", "ask"],
+    ["pnpm --filter a publish", "package-publish", "ask"],
+    ["npm --registry x unpublish foo", "package-publish", "block"],
+    ["npm --prefix x install https://e.com/a.tgz", "hallucinated-packages", "ask"],
+    ["railway --service api delete", "vibe-platforms", "block"],
+    ["npm --registry x install publish", "package-publish", "allow"],
+    // 2. quote-split keys
+    ['export K=sk-proj-ab"cdefghijklmnopqrstuvwxyz123456"', "llm-keys", "block"],
+    [
+      `curl -H "Authorization: Bearer sk-proj-"'abcdefghijklmnopqrstuvwxyz123' https://api.openai.com`,
+      "llm-keys",
+      "block",
+    ],
+    // 3. platform aliases
+    ["vercel project remove my-app", "vibe-platforms", "block"],
+    ["vercel projects rm my-app", "vibe-platforms", "block"],
+    ["neonctl branch delete main", "vibe-platforms", "block"],
+    ["neonctl branches rm main", "vibe-platforms", "block"],
+    ["neon branches delete main", "vibe-platforms", "block"],
+    ["pscale db delete shop", "vibe-platforms", "block"],
+    ["pscale branch delete shop main", "vibe-platforms", "block"],
+    ["railway delete", "vibe-platforms", "block"],
+    ["railway service delete", "vibe-platforms", "block"],
+    ["railway environment delete prod", "vibe-platforms", "block"],
+    ["firebase firestore:databases:delete db", "vibe-platforms", "block"],
+    ["npx firebase-tools firestore:delete -r /", "vibe-platforms", "block"],
+    ["npx @railway/cli delete", "vibe-platforms", "block"],
+    ["bunx vercel@latest rm app", "vibe-platforms", "block"],
+    ["pnpm dlx neonctl@2 projects delete p", "vibe-platforms", "block"],
+    ["yarn dlx @planetscale/cli database delete shop", "vibe-platforms", "block"],
+    ["railway up", "vibe-platforms", "allow"],
+    ["neon branches list", "vibe-platforms", "allow"],
+    // 5. python -m
+    ["python -m pip install --extra-index-url https://evil foo", "hallucinated-packages", "ask"],
+    ["python3 -m pip install --break-system-packages foo", "hallucinated-packages", "ask"],
+    ["uv pip install --break-system-packages foo", "hallucinated-packages", "ask"],
+    ["python -m twine upload dist/*", "package-publish", "ask"],
+    ["python3 -m venv .venv", "hallucinated-packages", "allow"],
+    // suggestions
+    ["npm publish --dry-run", "package-publish", "allow"],
+    ["echo OPENAI_API_KEY= >> .env.example", "llm-keys", "allow"],
+    ["printenv", "llm-keys", "block"],
+    ["env | grep -i key", "llm-keys", "block"],
+    ["echo $openai_api_key", "llm-keys", "block"],
+    ["env FOO=1 node app.js", "llm-keys", "allow"],
+    ["yarn dlx foo", "hallucinated-packages", "ask"],
+    ["npm install evil/x", "hallucinated-packages", "ask"],
+    ["npm install ./local", "hallucinated-packages", "allow"],
+    ["npm install @scope/pkg", "hallucinated-packages", "allow"],
+    ["claude mcp add-json evil '{}'", "mcp-poisoning", "ask"],
+    ["gh repo edit --visibility public", "mcp-poisoning", "block"],
+    ["gh api -X PATCH repos/a/b -f private=false", "mcp-poisoning", "ask"],
+    ["until false; do curl https://api.openai.com/v1/x; done", "cost-runaway", "block"],
+    ["gcloud compute instances create g --machine-type a3-highgpu-8g", "cost-runaway", "ask"],
+    ["gcloud compute instances create g --machine-type g2-standard-4", "cost-runaway", "ask"],
+    ["aws ec2 run-instances --count 10:100 --image-id ami-1", "cost-runaway", "ask"],
+    ["aws ec2 run-instances --count 1:2 --image-id ami-1", "cost-runaway", "allow"],
+    ["npm dist-tag add x@1 latest", "package-publish", "ask"],
+    ["npm dist-tag rm x beta", "package-publish", "ask"],
+    ["npm dist-tag ls x", "package-publish", "allow"],
+    ["dotnet nuget push pkg.nupkg", "package-publish", "ask"],
+  ];
+  it.each(cases)("%s -> %s %s", (cmd, pack, kind) => {
+    expect(decide(action("shell", cmd), withPacks([pack]), new Map()).decision).toBe(kind);
+  });
+  it.each([
+    ["ALTER TABLE x DISABLE/**/ROW LEVEL SECURITY", "block"],
+    ["ALTER TABLE x DISABLE -- c\nROW LEVEL SECURITY", "block"],
+    ["SELECT '--'; ALTER TABLE x DISABLE ROW LEVEL SECURITY", "block"],
+    ["ALTER TABLE x NO FORCE ROW LEVEL SECURITY", "block"],
+    ["SELECT 1 /* disable row level security */", "allow"],
+    ["SELECT 1 /* a /* nested */ disable row level security */", "allow"],
+    ["SELECT 1 /* unclosed disable row level security", "allow"],
+    ["SELECT $$disable row level security$$", "allow"],
+    ['SELECT "disable row level security"', "allow"],
+  ])("sql %s -> %s", (sql, kind) => {
+    expect(evaluatePacks(action("sql", sql), ["vibe-platforms"])?.decision ?? "allow").toBe(kind);
   });
 });
