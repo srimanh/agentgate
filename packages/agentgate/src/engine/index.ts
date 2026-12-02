@@ -3,8 +3,9 @@
  *
  * Decision order is fixed and documented in docs/engineering/adr/0001:
  *   1. any BLOCK rule wins
- *   2. writes to a production target -> ASK
- *   3. otherwise ALLOW
+ *   2. any ASK rule (e.g. shell.opaque-exec)
+ *   3. writes to a production target -> ASK
+ *   4. otherwise ALLOW
  * The engine is pure: no IO, no network, no LLM.
  */
 import type { Action, Decision, Policy } from "../types.js";
@@ -16,23 +17,27 @@ import { checkBudget } from "./budget.js";
 
 /**
  * The brain. Deterministic: rules decide, AI only explains (later).
- * Order: block rules first, then production approval, then allow.
+ * Order: any block (from any check) wins, then any ask (e.g. shell.opaque-exec),
+ * then production approval, then allow.
  */
 export function decide(a: Action, policy: Policy, budgetStore?: Map<string, number>): Decision {
   const checks: (Decision | null)[] = [];
-  if (a.tool === "sql") checks.push(checkSql(a.input, policy));
+  if (a.tool === "sql") checks.push(checkSql(a.input, policy, a.target));
   if (a.tool === "shell") {
     checks.push(checkShell(a.input, policy));
     checks.push(checkSecrets(a.input, policy));
     // psql -c "..." etc.: also run SQL rules on embedded SQL.
     const m = a.input.match(/(?:-c|--command)\s+["']([^"']+)["']/);
-    if (m) checks.push(checkSql(m[1], policy));
+    if (m) checks.push(checkSql(m[1], policy, a.target));
   }
   if (a.tool === "http") checks.push(checkSecrets(a.input, policy));
   checks.push(checkBudget(a, policy, budgetStore));
 
   const hit = checks.find((d) => d && d.decision === "block");
   if (hit) return hit;
+  // Rule-specific asks (e.g. sql.drop-index-prod) beat the generic prod approval.
+  const asked = checks.find((d) => d && d.decision === "ask");
+  if (asked) return asked;
 
   // ENG-5: production writes need a human.
   if (a.target && policy.production_targets.includes(a.target)) {
