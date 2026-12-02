@@ -1,32 +1,51 @@
 # AgentGate rules. Edit and commit; changes go through PR review.
+
+# Policy format version (must be 1; unknown versions fail validation).
 version: 1
+
+# Project name recorded in audit events (replace with your repository name).
 project: my-project
 
 # Production = MCP server names from .mcp.json (mcp__<server>__<tool>).
 # Writes, unknown tools and unreadable SQL input on these servers ask a human.
 # Exact, case-insensitive; a name containing "prod" is NOT production unless listed.
-# Bash (psql/mysql/pg_dump) detection is best effort: the name must appear in the command.
+# Bash (psql/mysql/pg_dump/pg_restore) detection is best effort: the name must appear in the command.
 production_targets:
   - prod-db
 
+# Human-approval settings when a rule or production target returns "ask".
 approval:
-  timeout_seconds: 120 # no answer = deny
+  # Seconds configured for an approval request before timing out as denied (used by API/CLI approval flow).
+  timeout_seconds: 120
 
+# Guardrail rules evaluated in fixed priority: block > ask > allow.
 rules:
+  # SQL AST rules (with comment-stripped fallback when SQL fails to parse).
   sql:
-    block_drop: true # DROP TABLE / DROP DATABASE
+    # Block DROP TABLE/DATABASE/SCHEMA and ALTER TABLE ... DROP COLUMN (DROP INDEX on prod/unknown asks).
+    block_drop: true
+    # Block TRUNCATE statements that wipe all rows from a table.
     block_truncate: true
+    # Block DELETE without a real column filter (tautologies like WHERE 1=1 or id = id are blocked).
     block_delete_without_where: true
+    # Block UPDATE without a real column filter (prevents overwriting every row).
     block_update_without_where: true
+  # Shell rules (tokenized across chains, wrappers like sudo/env, paths, and bash -c; eval/pipes ask).
   shell:
+    # Command patterns blocked regardless of flag order (-rf matches -fr/-r -f; --force also matches -f).
     block:
       - "rm -rf"
       - "git push --force"
       - "git push -f"
       - "terraform destroy"
       - "git reset --hard"
+  # Secret exfiltration guard (blocks only when a secret source is sent to an unlisted network host).
   secrets:
-    sensitive_files: [".env", "id_rsa", ".aws/credentials", ".npmrc"]
+    # File name/path substrings treated as secrets (alongside *_KEY, *_SECRET, *_TOKEN env vars).
+    sensitive_files: [".env", "id_rsa", "id_ed25519", ".aws/credentials", ".npmrc"]
+    # Network hostnames (and their subdomains) allowed when secret-like tokens appear; local reads stay allowed.
     allowed_domains: ["github.com", "registry.npmjs.org", "api.anthropic.com"]
+  # Session loop-breaker limits (in-memory per process unless persisted externally).
   budget:
-    max_repeats: 20 # same action this many times = stop session
+    # Block after the same (session, tool, input) repeats more than this many times.
+    max_repeats: 20
