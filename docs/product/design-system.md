@@ -80,3 +80,29 @@ Terminal: every line is laid out from the start (hidden until reached) so height
 - `BootScreen` is a pure-CSS overlay above already-rendered content; a `<head>` script hides it on repeat visits / reduced motion before first paint.
 - No `framer-motion` on `/` (CSS keyframes `ag-stamp`, `ag-slide`, `ag-fade-*`). gsap/lenis/ogl load as separate async chunks.
 - Budget: Lighthouse mobile perf ≥ 85, TBT < 300ms, CLS 0.
+
+## Paper theme + "Incident Report" landing (v3, #97)
+
+The landing alternates **night** (console) and **paper** (case-file) chapters. Wrap a section in `.ag-paper` and every token re-points, so all `ui/` components work on paper unchanged; `.ag-night` restores console tokens inside a paper parent.
+
+| Token (paper) | Value     | Contrast on `#f4f1ea` |
+| ------------- | --------- | --------------------- |
+| `bg`          | `#f4f1ea` | —                     |
+| `surface`     | `#ebe6da` | —                     |
+| `line`/`text` | `#111111` | 17:1                  |
+| `muted`/`label` | `#45423b` | 9:1                 |
+| `allow`       | `#006b45` | 6:1                   |
+| `ask`         | `#7a4f00` | 6.6:1                 |
+| `block`       | `#b3121b` | 5.9:1                 |
+
+Signature duotone: `crimson #97192c` → `amber #ffb000` (Tailwind `text-crimson`, `text-amber`). Halftone illustrations live in `public/img/case-*.webp` (600×400, < 120 KB, procedurally rendered dot screen; illustrations, not photos).
+
+Fonts: `font-cond` Archivo Narrow (uppercase chapter headlines), `font-serif` Newsreader (paper body, quotes), `font-hand` Caveat (max ~5 handwritten annotations per page). Serif + hand are `preload: false`.
+
+Building blocks (`components/landing/v2/Paper.tsx`): `PaperChapter`, `FileTag` (`[CASE_01]` row), `Headline`, `Note` (marker annotation), `Src` (source link: every factual claim needs one), `BoxIcon`. `.ag-rubber` = rubber stamp; `.ag-paper-tex` = ruled paper texture.
+
+Chapters: Boot → Hero (night) → Case file 01 Replit (paper, timeline) → Evidence board (paper, 4 cases) → Root cause numbers + CISO quote (night) → How it works (night, pinned) → Verdicts (paper) → `LiveChapter` slot (night; renders `components/landing/Playground.tsx` / `Proof.tsx` if they exist, else nothing) → Slack approvals (paper, phone) → Policy YAML (paper) → Install (night) → Manifesto (paper) → footer. Incident data + sources: `lib/incidents.ts`.
+
+### Scroll FX (`ScrollFx.tsx`, no extra JS libs)
+
+Mark elements with `data-fx="rise|stamp|develop|stagger|seq"`. After idle, elements **below the fold** get `.fx-arm` (hidden) and `.fx-on` when they intersect. Server HTML is always the final state; reduced motion never arms. `data-progress` writes `--p` (0–1) for scroll-drawn lines (`.ag-spine`); `data-scrub="N"` counts up while scrolling and never rewinds.

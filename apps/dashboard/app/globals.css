@@ -161,3 +161,187 @@ body {
     transform: translateY(12px);
   }
 }
+
+/* ───────── Paper theme (v2 "Incident Report") ─────────
+   Re-points the console tokens so every ui/ component works on paper.
+   Verdict colours darken to keep ≥4.5:1 on #f4f1ea. */
+.ag-paper {
+  --ag-bg: #f4f1ea;
+  --ag-surface: #ebe6da;
+  --ag-line: #111111;
+  --ag-text: #111111;
+  --ag-muted: #45423b;
+  --ag-label: #45423b;
+  --ag-allow: #006b45;
+  --ag-ask: #7a4f00;
+  --ag-block: #b3121b;
+  color-scheme: light;
+  background: var(--ag-bg);
+  color: var(--ag-text);
+}
+.ag-paper ::selection {
+  background: #ffb000;
+  color: #111;
+}
+.ag-paper :focus-visible {
+  outline-color: #97192c;
+}
+.ag-night {
+  --ag-bg: #050505;
+  --ag-surface: #0b0b0c;
+  --ag-line: #1c1c1f;
+  --ag-text: #ededed;
+  --ag-muted: #8a8a93;
+  --ag-label: #a3a3ad;
+  --ag-allow: #00d084;
+  --ag-ask: #ffc247;
+  --ag-block: #ff3b30;
+  color-scheme: dark;
+  background: var(--ag-bg);
+  color: var(--ag-text);
+}
+/* faint ruled paper + fibre */
+.ag-paper-tex {
+  background-image:
+    linear-gradient(rgba(17, 17, 17, 0.045) 1px, transparent 1px),
+    radial-gradient(rgba(17, 17, 17, 0.05) 1px, transparent 1.2px);
+  background-size:
+    100% 32px,
+    5px 5px;
+}
+.ag-tag {
+  @apply font-mono text-[11px] uppercase tracking-label sm:text-xs;
+}
+
+/* Rubber stamp (paper) */
+.ag-rubber {
+  display: inline-block;
+  border: 3px solid currentColor;
+  padding: 0.25em 0.6em;
+  font-family: var(--font-cond), sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transform: rotate(-6deg);
+  mix-blend-mode: multiply;
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.7'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ───────── Scroll FX (components/landing/v2/ScrollFx.tsx) ─────────
+   Server markup = final state. JS adds .fx-arm only to elements still below the fold,
+   then .fx-on when they enter. Reduced motion / no JS: never armed. */
+.fx-arm[data-fx="rise"]:not(.fx-on) {
+  opacity: 0;
+  transform: translateY(28px);
+}
+[data-fx="rise"] {
+  transition:
+    opacity 0.7s ease,
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--d, 0ms);
+}
+.fx-arm[data-fx="stamp"]:not(.fx-on) {
+  opacity: 0;
+}
+.fx-on[data-fx="stamp"] {
+  animation: ag-slam 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25) var(--d, 0ms) both;
+}
+@keyframes ag-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.95) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+/* halftone "develop": dots resolve from a coarse blur */
+[data-fx="develop"] img {
+  transition:
+    filter 1.2s ease,
+    transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.fx-arm[data-fx="develop"]:not(.fx-on) img {
+  filter: blur(8px) contrast(2.2) saturate(0.2);
+  transform: scale(1.08);
+}
+[data-fx="stagger"] > * {
+  transition:
+    opacity 0.6s ease,
+    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.fx-arm[data-fx="stagger"]:not(.fx-on) > * {
+  opacity: 0;
+  transform: translateY(24px);
+}
+.fx-on[data-fx="stagger"] > :nth-child(2) {
+  transition-delay: 0.1s;
+}
+.fx-on[data-fx="stagger"] > :nth-child(3) {
+  transition-delay: 0.2s;
+}
+.fx-on[data-fx="stagger"] > :nth-child(4) {
+  transition-delay: 0.3s;
+}
+.fx-on[data-fx="stagger"] > :nth-child(5) {
+  transition-delay: 0.4s;
+}
+.fx-on[data-fx="stagger"] > :nth-child(n + 6) {
+  transition-delay: 0.5s;
+}
+/* sequence: children with data-step reveal in order */
+.fx-arm[data-fx="seq"]:not(.fx-on) [data-step] {
+  opacity: 0;
+  transform: translateY(8px);
+}
+.fx-arm[data-fx="seq"]:not(.fx-on) [data-done] {
+  opacity: 0;
+}
+[data-fx="seq"] [data-step],
+[data-fx="seq"] [data-done] {
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+.fx-on[data-fx="seq"] [data-step="2"] {
+  transition-delay: 0.6s;
+}
+.fx-on[data-fx="seq"] [data-step="3"] {
+  transition-delay: 1.2s;
+}
+.fx-on[data-fx="seq"] [data-done] {
+  transition-delay: 1.9s;
+}
+.fx-arm[data-fx="seq"]:not(.fx-on) [data-press] {
+  background: transparent;
+  color: var(--ag-allow);
+}
+.fx-on[data-fx="seq"] [data-press] {
+  transition:
+    background 0.2s ease 1.5s,
+    color 0.2s ease 1.5s;
+}
+/* timeline spine drawn by scroll (scaleY set from JS via --p) */
+.ag-spine {
+  transform-origin: top;
+  transform: scaleY(var(--p, 1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-spine {
+    transform: none;
+  }
+}
+.ag-cue {
+  animation: ag-cue 1.8s ease-in-out infinite;
+}
+@keyframes ag-cue {
+  50% {
+    transform: translateY(6px);
+    opacity: 0.4;
+  }
+}
