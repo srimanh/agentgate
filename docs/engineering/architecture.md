@@ -20,5 +20,13 @@ Claude Code ──PreToolUse hook──► agentgate CLI ──► engine.decide
 | Orchestration | `src/engine/index.ts` | yes |
 | Claude Code adapter | `src/cli/hook.ts` | `evaluateHook` pure, `runHook` IO |
 
+### Dashboard API (`apps/dashboard`)
+
+| Route | File | Notes |
+|---|---|---|
+| `POST /api/events` | `app/api/events/route.ts` | Auth: `x-agentgate-key` vs `AGENTGATE_PROJECT_KEY` (constant-time). Body ≤ 16KB, validated by pure `lib/events.ts#parseEvent` (unknown keys dropped, `input` truncated to 4000 chars). Inserts into `events` with project `AGENTGATE_PROJECT` (default `default`). 201 `{id}` / 400 / 401 / 413 / 500 / 503. |
+
+Dashboard tests: `npm test -w dashboard` (Vitest, `serverDb` mocked).
+
 **Principles:** pure engine, IO at the edges; decision order block → ask → allow; fail safe.
 See `docs/engineering/adr/` for decisions.
