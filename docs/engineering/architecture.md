@@ -25,6 +25,15 @@ Claude Code ──PreToolUse hook──► agentgate CLI ──► engine.decide
 | Route | File | Notes |
 |---|---|---|
 | `POST /api/events` | `app/api/events/route.ts` | Auth: `x-agentgate-key` vs `AGENTGATE_PROJECT_KEY` (constant-time). Body ≤ 16KB, validated by pure `lib/events.ts#parseEvent` (unknown keys dropped, `input` truncated to 4000 chars). Inserts into `events` with project `AGENTGATE_PROJECT` (default `default`). 201 `{id}` / 400 / 401 / 413 / 500 / 503. |
+| `POST /api/approvals` | `app/api/approvals/route.ts` | Auth & ≤ 16KB check matching `/api/events`. Requires `decision === "ask"`, ignores client `id`/`project`/`status`/`decidedBy`/`decidedAt`, inserts `events` (`ask`) then `approvals` (`pending`), computes `expiresAt` using `AGENTGATE_APPROVAL_TIMEOUT_SECONDS` (bounded int `1–86400`, default `120`), and calls Slack notifier seam (`SLK-1`). Returns `201` `{id, eventId, status, expiresAt}` or `502` with `{error, id, eventId, status, expiresAt}` if Slack notification fails (approval stays pollable). |
+| `GET /api/approvals/:id` | `app/api/approvals/[id]/route.ts` | Constant-time `x-agentgate-key` auth, UUID check (`400`), project-scoped lookup via `events!inner(project)` (`404` if missing or cross-project), `Cache-Control: no-store`. If `pending` past timeout, performs conditional `UPDATE ... WHERE status='pending'` -> `expired` and re-reads on `0` rows so concurrent `SLK-2` decisions win. |
+
+**Approvals caveats & Issue #31 notes:**
+- Two separate PostgREST inserts (`events` then `approvals`) are **not atomic**; on approval insert failure the audit `events` row is intentionally preserved and `500` returned.
+- No unique/idempotency key exists in `schema.sql`, so duplicate `POST /api/approvals` requests create duplicate `events`/`approvals` rows.
+- Because `approvals` has no `expires_at` column in `schema.sql`, changing `AGENTGATE_APPROVAL_TIMEOUT_SECONDS` alters the deadline for already-pending approvals.
+- Single shared `AGENTGATE_PROJECT_KEY` provides deployment-level auth (not multi-tenant isolation inside one server), and RLS enables public `SELECT` for the showcase dashboard.
+- `CLI-ASK` (Issue #31) must treat `/api/approvals` failures as approval-critical (fail safe to local `ask`, never swallow errors like best-effort `/api/events`).
 
 Dashboard tests: `npm test -w dashboard` (Vitest, `serverDb` mocked).
 
