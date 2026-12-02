@@ -1,3 +1,4 @@
+import { VERDICT_EXAMPLES } from "@/lib/landing-rules";
 import { BoxIcon, FileTag, Headline, PaperChapter } from "./Paper";
 
 const V = [
@@ -6,7 +7,7 @@ const V = [
     cls: "text-allow",
     icon: <path d="M5 12.5l4.5 4.5L19 7.5" />,
     body: "Reads, tests and in-policy changes run straight through. No friction, no prompts. Your agent stays fast.",
-    cmd: "git status && npm test",
+    ex: VERDICT_EXAMPLES.allow,
   },
   {
     word: "Ask",
@@ -18,7 +19,7 @@ const V = [
       </>
     ),
     body: "Risky actions pause. A real person gets a Slack message with the exact command and one-tap Approve or Deny.",
-    cmd: "npm run migrate -- --env=prod",
+    ex: VERDICT_EXAMPLES.ask,
   },
   {
     word: "Block",
@@ -30,7 +31,7 @@ const V = [
       </>
     ),
     body: "Destructive or exfiltrating actions never execute. The agent is told why, and the attempt is logged.",
-    cmd: "psql prod -c 'DROP TABLE users'",
+    ex: VERDICT_EXAMPLES.block,
   },
 ] as const;
 
@@ -67,9 +68,12 @@ export function Verdicts() {
                   {v.word}
                 </h3>
                 <p className="text-lg leading-relaxed">{v.body}</p>
-                <code className="mt-auto block truncate border-t-2 border-dashed border-line pt-4 font-mono text-[13px]">
-                  $ {v.cmd}
-                </code>
+                <div className="mt-auto border-t-2 border-dashed border-line pt-4 font-mono text-[13px]">
+                  <code className="block truncate">$ {v.ex.input}</code>
+                  <p className={`mt-1 ${v.cls}`}>
+                    → {v.word.toUpperCase()} [{v.ex.rule}]
+                  </p>
+                </div>
               </div>
             </li>
           ))}

@@ -27,10 +27,14 @@ const NUMS = [
   },
 ] as const;
 
-/** Chapter 04 (night): three scroll-scrubbed numbers + the OpenAI CISO quote. */
+/** Chapter 04 (night): three count-up numbers (land on exact source values) + the OpenAI CISO quote. */
 export function WhyItHappens() {
   return (
-    <section aria-labelledby="why" className="ag-night relative border-t-2 border-text">
+    <section
+      aria-labelledby="why"
+      data-chapter="night"
+      className="ag-night relative border-t-2 border-text"
+    >
       <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-28">
         <p className="ag-label flex items-center gap-3">
           <span className="bg-text px-1.5 py-0.5 text-bg">[ROOT_CAUSE]</span>
@@ -65,7 +69,7 @@ export function WhyItHappens() {
                 </a>
               </dt>
               <dd className="flex items-baseline font-cond text-7xl font-bold leading-none tabular-nums text-amber sm:text-8xl">
-                <span data-scrub={n.v}>{n.v.toLocaleString("en-US")}</span>
+                <span data-count={n.v}>{n.v.toLocaleString("en-US")}</span>
                 {n.suffix && <span className="ml-1 font-mono text-3xl text-muted">{n.suffix}</span>}
               </dd>
             </div>

@@ -1,23 +1,5 @@
+import { SHIPPED_RULES as RULES } from "@/lib/landing-rules";
 import { FileTag, Headline, Note, PaperChapter } from "./Paper";
-
-const RULES = [
-  "sql.block_drop",
-  "sql.block_truncate",
-  "sql.delete_without_where",
-  "sql.update_without_where",
-  "shell: rm -rf",
-  "shell: git push --force",
-  "shell: git reset --hard",
-  "shell: terraform destroy",
-  "core: find -delete",
-  "core: find -exec rm",
-  "core: git push --mirror",
-  "core: git push --delete",
-  "secrets.sensitive_files",
-  "secrets.allowed_domains",
-  "production_targets → ask",
-  "budget.max_repeats",
-] as const;
 
 /** Chapter 09 (paper): policy.yaml with editor marks + the shipped rules as tags. */
 export function PolicyCode() {
@@ -32,7 +14,7 @@ export function PolicyCode() {
               One YAML file in your repo. Changes go through pull requests, so “what is the agent
               allowed to do?” has an answer, an author and a history.
             </p>
-            <h3 className="ag-tag mt-12 font-bold">Shipped in the core pack</h3>
+            <h3 className="ag-tag mt-12 font-bold">Rules that ship today</h3>
             <ul data-fx="stagger" className="mt-4 flex flex-wrap gap-2">
               {RULES.map((r) => (
                 <li

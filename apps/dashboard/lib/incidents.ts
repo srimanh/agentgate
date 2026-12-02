@@ -20,7 +20,7 @@ export const REPLIT_TIMELINE = [
   {
     date: "Jul 17",
     title: "Hooked",
-    body: "“Replit is the most addictive app I’ve ever used.” The agent has full access to the project, production database included.",
+    body: "“Replit is the most addictive app I’ve ever used.” The agent works directly on the live app and its database.",
   },
   {
     date: "Jul 18",
@@ -48,10 +48,10 @@ export const CASES = [
     alt: "Halftone illustration of a dark server room lit in crimson and amber",
     title: "A coding agent deletes PocketOS’s production database",
     impact:
-      "A Cursor agent working on a small startup’s codebase ran a destructive database command against production. The founder’s write-up went viral.",
+      "A Cursor agent working on a small startup’s codebase deleted the production database and all its backups in a single API call. The founder’s write-up went viral.",
     src: SRC.pocketos,
     srcLabel: "@lifeofjer on X",
-    stop: "core · sql.block_drop",
+    stop: "CASE_02",
   },
   {
     id: "CASE_03",
@@ -60,10 +60,10 @@ export const CASES = [
     alt: "Halftone illustration of a hand holding a phone showing a notification",
     title: "A support ticket tells Supabase MCP to leak private tables",
     impact:
-      "Instructions hidden in a customer ticket made a developer’s assistant read private SQL tables and paste them into a reply the customer could see.",
+      "Instructions hidden in a customer ticket made a developer’s assistant read private SQL tables and write them into a reply the customer could see.",
     src: SRC.supabase,
     srcLabel: "General Analysis",
-    stop: "core · secrets.allowed_domains",
+    stop: "CASE_03",
   },
   {
     id: "CASE_04",
@@ -75,18 +75,18 @@ export const CASES = [
       "A malicious issue in a public repo coerced the official GitHub MCP integration into copying private repository data into a public pull request.",
     src: SRC.github,
     srcLabel: "Invariant Labs",
-    stop: "production_targets → ask",
+    stop: "CASE_04",
   },
   {
     id: "CASE_05",
     date: "Mar 2026",
     img: "/img/case-gemini.webp",
     alt: "Halftone illustration of a long invoice tilted on a desk",
-    title: "$82,314.44 in 48 hours from one leaked Gemini key",
+    title: "$82,314.44 in 48 hours from one stolen Gemini key",
     impact:
       "A three-person startup that usually spends $180 a month woke up to an $82K bill. “If Google attempts to enforce even a third of this amount, our company goes bankrupt.”",
     src: SRC.gemini,
     srcLabel: "The Register",
-    stop: "core · secrets.sensitive_files",
+    stop: "CASE_05",
   },
 ] as const;

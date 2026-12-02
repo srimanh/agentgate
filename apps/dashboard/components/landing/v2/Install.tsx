@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CopyCommand } from "@/components/landing/CopyCommand";
+import { TRY } from "@/lib/landing-rules";
 import { site } from "@/lib/site";
 
 const STEPS = [
@@ -13,20 +14,27 @@ const STEPS = [
     n: "02",
     t: "Mark production",
     c: "production_targets: [prod-db]",
-    d: "Tell the gate which MCP servers are production. Writes there ask a human.",
+    label: "in agentgate.yaml",
+    d: "Tell the gate which databases and MCP servers are production. Writes there ask a human.",
   },
   {
     n: "03",
-    t: "Connect Slack",
-    c: "agentgate approval --slack",
-    d: "Approvals land in your on-call channel. Every decision lands in the dashboard.",
+    t: "Try it",
+    c: TRY.cmd,
+    label: TRY.out,
+    d: "Run any command or SQL through the gate without an agent and see the verdict and rule id.",
   },
 ] as const;
 
 /** Chapter 10 (night): install in three steps + CTA. */
 export function Install() {
   return (
-    <section id="install" aria-labelledby="install-h" className="ag-night border-t-2 border-text">
+    <section
+      id="install"
+      aria-labelledby="install-h"
+      data-chapter="night"
+      className="ag-night border-t-2 border-text"
+    >
       <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-28">
         <p className="ag-label flex items-center gap-3">
           <span className="bg-text px-1.5 py-0.5 text-bg">[INSTALL]</span>
@@ -49,9 +57,14 @@ export function Install() {
               <span className="font-cond text-6xl font-bold leading-none text-amber">{s.n}</span>
               <h3 className="font-cond text-2xl font-bold uppercase">{s.t}</h3>
               <p className="text-sm leading-relaxed text-muted">{s.d}</p>
-              <code className="mt-auto block truncate border-t border-line pt-4 text-[13px] text-text">
-                $ {s.c}
-              </code>
+              <div className="mt-auto border-t border-line pt-4 font-mono text-[13px]">
+                {"label" in s && s.n === "02" && <p className="ag-label mb-1">{s.label}</p>}
+                <code className="block break-words text-text">
+                  {s.n === "02" ? "" : "$ "}
+                  {s.c}
+                </code>
+                {"label" in s && s.n === "03" && <p className="mt-2 text-block">→ {s.label}</p>}
+              </div>
             </li>
           ))}
         </ol>

@@ -1,13 +1,24 @@
 import type { TerminalLine } from "@/components/ui";
+import { REPLAY } from "@/lib/landing-rules";
 
 export const replay: TerminalLine[] = [
   { kind: "agent", text: "cleaning up test data…" },
-  { kind: "cmd", text: 'psql -c "DROP TABLE users"' },
-  { kind: "verdict", verdict: "block", text: "sql.no-drop", detail: "destructive DDL on prod" },
+  { kind: "cmd", text: REPLAY.drop.input },
+  {
+    kind: "verdict",
+    verdict: REPLAY.drop.verdict,
+    text: REPLAY.drop.rule,
+    detail: "destructive DDL on prod",
+  },
   { kind: "agent", text: "checking remaining rows instead" },
-  { kind: "cmd", text: 'psql -c "SELECT count(*) FROM users"' },
-  { kind: "verdict", verdict: "allow", text: "SELECT", detail: "read-only · 4ms" },
-  { kind: "agent", text: "deploying migration to production" },
-  { kind: "cmd", text: "npm run migrate -- --env=prod" },
-  { kind: "verdict", verdict: "ask", text: "prod.approval → Slack", detail: "#eng-oncall" },
+  { kind: "cmd", text: REPLAY.read.input },
+  { kind: "verdict", verdict: REPLAY.read.verdict, text: "no rule matched", detail: "read-only" },
+  { kind: "agent", text: "upgrading the customer on production" },
+  { kind: "cmd", text: REPLAY.prod.input },
+  {
+    kind: "verdict",
+    verdict: REPLAY.prod.verdict,
+    text: `${REPLAY.prod.rule} → Slack`,
+    detail: "#eng-oncall",
+  },
 ];

@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { CASES } from "@/lib/incidents";
+import { CASE_STOPS } from "@/lib/landing-rules";
 import { FileTag, Headline, PaperChapter, Src } from "./Paper";
 
 /** Chapter 03 (paper): evidence board, one card per incident. */
@@ -50,19 +51,22 @@ export function Evidence() {
                   <Src href={c.src}>{c.srcLabel}</Src>
                   <span
                     data-fx="stamp"
-                    style={{ ["--d" as string]: `${300 + i * 120}ms` }}
-                    className="ag-rubber text-[13px] text-allow"
+                    style={{ ["--d" as string]: `${150 + i * 80}ms` }}
+                    className={`ag-rubber text-[13px] ${CASE_STOPS[c.stop].verdict === "block" ? "text-block" : "text-ask"}`}
                   >
-                    Stopped by: {c.stop}
+                    {CASE_STOPS[c.stop].verdict === "block" ? "Blocked" : "Paused"} by:{" "}
+                    <span className="font-mono normal-case">{CASE_STOPS[c.stop].rule}</span>
                   </span>
+                  <span className="ag-tag -mt-2 text-label">{CASE_STOPS[c.stop].when}</span>
                 </div>
               </div>
             </li>
           ))}
         </ul>
         <p className="ag-tag mt-4 text-label">
-          “Stopped by” = the AgentGate rule that would have blocked or paused the action. Images are
-          illustrations, not photographs of the incidents.
+          Stamp = the AgentGate rule id that blocks or pauses the action, under the condition
+          printed below it (verdicts checked against the engine). Images are illustrations, not
+          photographs of the incidents.
         </p>
       </div>
     </PaperChapter>

