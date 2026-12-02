@@ -80,3 +80,11 @@ Terminal: every line is laid out from the start (hidden until reached) so height
 - `BootScreen` is a pure-CSS overlay above already-rendered content; a `<head>` script hides it on repeat visits / reduced motion before first paint.
 - No `framer-motion` on `/` (CSS keyframes `ag-stamp`, `ag-slide`, `ag-fade-*`). gsap/lenis/ogl load as separate async chunks.
 - Budget: Lighthouse mobile perf ≥ 85, TBT < 300ms, CLS 0.
+
+## Playground and proof (v3)
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| `PlaygroundLazy` / `Playground` | 06 | Real engine + default policy (`agentgate/src/browser`) in a lazy chunk, fetched when the section is within 400px of view. `PlaygroundSkeleton` (server-rendered, same footprint) avoids CLS. `node:module` is shimmed in the client bundle to the PostgreSQL-only `node-sql-parser` build (`next.config.mjs`). No network calls. |
+| `IncidentWall` | 07 | Data in `lib/proof.ts`; each card links its source and the rule that stops it. |
+| `BypassLog`, `ComparisonTable` | 08, 09 | Neutral colours only; comparison notes keep "partial" cells honest. |

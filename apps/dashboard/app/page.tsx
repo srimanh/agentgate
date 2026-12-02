@@ -3,7 +3,10 @@ import { CopyCommand } from "@/components/landing/CopyCommand";
 import { GateDiagram } from "@/components/landing/GateDiagram";
 import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
 import { HowItWorks } from "@/components/landing/HowItWorks";
+import { IncidentWall } from "@/components/landing/IncidentWall";
 import { MobileMenu } from "@/components/landing/MobileMenu";
+import { PlaygroundLazy } from "@/components/landing/PlaygroundLazy";
+import { BypassLog, ComparisonTable } from "@/components/landing/ProofLog";
 import { SmoothScroll } from "@/components/landing/SmoothScroll";
 import { replay } from "@/components/landing/replay";
 import {
@@ -259,6 +262,84 @@ export default function Home() {
             ))}
           </div>
         </section>
+
+        <section
+          id="playground"
+          aria-labelledby="playground-h"
+          className="scroll-mt-4 border-t border-line"
+        >
+          <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8">
+            <SectionLabel index="06">Playground</SectionLabel>
+            <div className="mt-6 flex flex-wrap items-end justify-between gap-6">
+              <h2
+                id="playground-h"
+                className="max-w-3xl font-display text-4xl font-semibold leading-[1.02] tracking-tightest sm:text-5xl"
+              >
+                Try to break it.
+              </h2>
+              <p className="max-w-sm text-sm leading-relaxed text-muted">
+                The real engine and default policy, compiled into this page. No data leaves your
+                browser.
+              </p>
+            </div>
+            <div className="mt-10">
+              <PlaygroundLazy />
+            </div>
+            <a
+              href="https://github.com/srimanh/agentgate/security/advisories/new"
+              target="_blank"
+              rel="noreferrer"
+              className="ag-label mt-4 inline-flex min-h-11 items-center gap-2 text-text underline decoration-block underline-offset-4 hover:decoration-text"
+            >
+              Found a bypass? Report it ↗
+            </a>
+          </div>
+        </section>
+
+        <section id="proof" aria-labelledby="incidents-h" className="border-t border-line">
+          <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8">
+            <SectionLabel index="07">Incident wall</SectionLabel>
+            <h2
+              id="incidents-h"
+              className="mt-6 max-w-3xl font-display text-4xl font-semibold leading-[1.02] tracking-tightest sm:text-5xl"
+            >
+              These happened. Each one has a rule.
+            </h2>
+            <IncidentWall />
+          </div>
+        </section>
+
+        <section aria-labelledby="bypass-h" className="border-t border-line">
+          <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8">
+            <SectionLabel index="08">Bypass log</SectionLabel>
+            <div className="mt-6 flex flex-wrap items-end justify-between gap-6">
+              <h2
+                id="bypass-h"
+                className="max-w-3xl font-display text-4xl font-semibold leading-[1.02] tracking-tightest sm:text-5xl"
+              >
+                10 bypasses we found in ourselves.
+              </h2>
+              <p className="max-w-sm text-sm leading-relaxed text-muted">
+                Adversarial review on every engine PR. Each bypass was fixed before merge and is now
+                a regression test.
+              </p>
+            </div>
+            <BypassLog />
+          </div>
+        </section>
+
+        <section aria-labelledby="compare-h" className="border-t border-line">
+          <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8">
+            <SectionLabel index="09">Honest comparison</SectionLabel>
+            <h2
+              id="compare-h"
+              className="mt-6 max-w-3xl font-display text-4xl font-semibold leading-[1.02] tracking-tightest sm:text-5xl"
+            >
+              Where AgentGate fits.
+            </h2>
+            <ComparisonTable />
+          </div>
+        </section>
       </main>
 
       <footer className="border-t border-line bg-bg/80">
@@ -268,7 +349,7 @@ export default function Home() {
             <ol className="grid gap-x-10 gap-y-1 sm:grid-cols-2">
               {[
                 { label: "Product", href: "#product" },
-                { label: "Playground", href: "#replay" },
+                { label: "Playground", href: "#playground" },
                 { label: "Dashboard", href: "/dashboard" },
                 { label: "GitHub", href: site.repo },
                 { label: "Security policy", href: `${site.repo}/blob/main/SECURITY.md` },
