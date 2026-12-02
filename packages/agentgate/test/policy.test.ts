@@ -36,6 +36,12 @@ const fixture = (edit: (yaml: string) => string): string => {
   return dir;
 };
 
+/** 1-based line of the first template line containing `text` (keeps tests robust to comment edits). */
+const lineOf = (text: string): number =>
+  readFileSync(templatePath(), "utf8")
+    .split("\n")
+    .findIndex((l) => l.includes(text)) + 1;
+
 const loadError = (dir: string): PolicyError => {
   try {
     loadPolicy(dir);
@@ -69,16 +75,18 @@ describe("Policy errors (ENG-6)", () => {
     const e = loadError(fixture((y) => y.replace("block_drop: true", "block_drop: yes")));
     expect(e).toBeInstanceOf(PolicyError);
     expect(e.path).toBe("rules.sql.block_drop");
-    expect([e.line, e.col]).toEqual([14, 17]);
+    expect([e.line, e.col]).toEqual([lineOf("block_drop:"), 17]);
     expect(e.message).toMatch(
-      /^agentgate\.yaml:14:17 rules\.sql\.block_drop must be true or false \(got "yes"\)/,
+      new RegExp(
+        `^agentgate\\.yaml:${lineOf("block_drop:")}:17 rules\\.sql\\.block_drop must be true or false \\(got "yes"\\)`,
+      ),
     );
   });
 
   it("wrong type reports the line of the value", () => {
     const e = loadError(fixture((y) => y.replace("max_repeats: 20", "max_repeats: lots")));
-    expect(e.message).toMatch(
-      /^agentgate\.yaml:29:18 rules\.budget\.max_repeats must be a positive integer \(got "lots"\)/,
+    expect(e.message).toContain(
+      `agentgate.yaml:${lineOf("max_repeats:")}:18 rules.budget.max_repeats must be a positive integer (got "lots")`,
     );
   });
 
@@ -89,16 +97,18 @@ describe("Policy errors (ENG-6)", () => {
       ),
     );
     expect(e.path).toBe("production_targets");
-    expect(e.line).toBe(6);
+    expect(e.line).toBe(lineOf("production_targets:"));
     expect(e.message).toContain('must be a list of strings (got "prod-db")');
   });
 
   it("missing key points at the parent and says it is missing", () => {
     const e = loadError(fixture((y) => y.replace("    block_truncate: true\n", "")));
     expect(e.path).toBe("rules.sql.block_truncate");
-    expect(e.line).toBe(14);
+    expect(e.line).toBe(lineOf("block_drop:"));
     expect(e.message).toMatch(
-      /^agentgate\.yaml:14:\d+ rules\.sql\.block_truncate must be true or false \(got missing\)/,
+      new RegExp(
+        `^agentgate\\.yaml:${lineOf("block_drop:")}:\\d+ rules\\.sql\\.block_truncate must be true or false \\(got missing\\)`,
+      ),
     );
   });
 
