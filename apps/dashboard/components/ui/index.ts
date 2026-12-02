@@ -7,3 +7,4 @@ export { Ticker } from "./Ticker";
 export { Terminal, type TerminalLine } from "./Terminal";
 export { BootScreen } from "./BootScreen";
 export { cn } from "./cn";
+export { NumberTicker } from "./NumberTicker";

@@ -11,6 +11,13 @@ export const site = {
     { label: "bypasses closed", value: "6" },
     { label: "license", value: "MIT" },
   ],
+  // Large-type stats band. `value` animates; prefix/suffix are static.
+  stats: [
+    { value: 142, suffix: "ms", label: "p95 decision latency", note: "in-process policy match" },
+    { value: 375, label: "tests passing", note: "unit + bypass regression" },
+    { value: 6, label: "bypasses closed", note: "quoting, aliases, base64, subshells…" },
+    { value: 3, label: "verdicts", note: "allow · ask · block" },
+  ],
   incidents: [
     "Jul 2025 · Replit agent deleted SaaStr prod DB",
     "Apr 2026 · Cursor agent deleted PocketOS DB",

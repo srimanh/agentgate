@@ -11,7 +11,7 @@ export function Stat({
 }) {
   return (
     <div className={cn("flex items-baseline gap-2 font-mono", className)}>
-      <dt className="text-[11px] uppercase tracking-label text-muted">{label}</dt>
+      <dt className="text-[11px] uppercase tracking-label text-label sm:text-xs">{label}</dt>
       <dd className="text-sm tabular-nums text-text">{value}</dd>
     </div>
   );

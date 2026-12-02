@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Badge, Card, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
+import { Badge, Card, NumberTicker, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
 
 describe("ui components", () => {
   it("Badge renders verdict", () => {
@@ -42,5 +42,9 @@ describe("ui components", () => {
     );
     expect(html).toContain("DROP TABLE users");
     expect(html).toContain("DENIED · sql.no-drop");
+  });
+
+  it("NumberTicker server-renders the final value (no layout shift, crawlable)", () => {
+    expect(renderToStaticMarkup(<NumberTicker value={375} />)).toContain("375");
   });
 });

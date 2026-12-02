@@ -56,3 +56,18 @@ Site constants (metrics, incidents, nav) live in `apps/dashboard/lib/site.ts`.
 - Don't add rounded pill shapes, gradients CTAs or blurred floating navbars.
 - Don't add external images, Three.js or sound.
 - Don't put text below `muted` contrast; never darker grey than `#8a8a93` on `#050505`.
+
+## Landing motion toolkit (v2)
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| `GridBackground` | global | 88px grid at 7.5% white, 4-column guides on content edges (2 on mobile), grain 0.07. |
+| `HeroBackdrop` / `GateField` | hero | OGL fragment shader (gate bars + scanline, cursor-warped, verdict-tinted). Lazy chunk, mounted on idle, paused off-screen / hidden tab. Static CSS `.ag-gate-static` fallback for reduced motion, no WebGL, Save-Data or ≤2 cores. |
+| `SmoothScroll` | page | Lenis driven by GSAP ticker. Off under reduced motion. |
+| `HowItWorks` | 04 | GSAP ScrollTrigger pin (lg+, motion allowed): Agent → Hook → Policy → ALLOW/ASK/BLOCK. Otherwise static final state. |
+| `NumberTicker` (ui) | 03 stats | Counts up once in view; SSR renders final value (no CLS, crawlable); static under reduced motion. |
+| `MobileMenu` | header < md | `MENU` toggle → full-screen numbered index; Esc closes, body scroll locked. |
+
+Small uppercase labels: min 11px (12px ≥ sm), colour `--ag-label` `#a3a3ad` (lighter than `--ag-muted`).
+
+Terminal: every line is laid out from the start (hidden until reached) so height never changes; all three verdicts land in ~5s, hold 3.4s, loop.

@@ -30,7 +30,7 @@ export function Terminal({
   title = "zsh — agent session",
   animate = true,
   loop = true,
-  speed = 28,
+  speed = 9,
   className,
 }: {
   lines: TerminalLine[];
@@ -60,14 +60,14 @@ export function Terminal({
       t = setTimeout(() => {
         setStep(0);
         setChars(0);
-      }, 3200);
+      }, 3400);
       return () => clearTimeout(t);
     }
     const line = lines[step]!;
     if (typed(line) && chars < line.text.length) {
       t = setTimeout(() => setChars((c) => c + 1), speed + Math.random() * speed);
     } else {
-      const delay = line.kind === "verdict" ? 1100 : typed(line) ? 450 : 250;
+      const delay = line.kind === "verdict" ? 520 : typed(line) ? 180 : 120;
       if (line.kind === "verdict" && line.verdict === "block" && chars === 0) {
         setShake(true);
         clearTimeout(shakeTimer.current);
@@ -81,8 +81,6 @@ export function Terminal({
     }
     return () => clearTimeout(t);
   }, [still, paused, step, chars, lines, loop, speed]);
-
-  const visible = lines.slice(0, Math.min(step + 1, lines.length));
 
   return (
     <figure
@@ -110,13 +108,20 @@ export function Terminal({
           </button>
         )}
       </figcaption>
-      <ol className="min-h-[280px] space-y-1.5 p-4 sm:p-5" aria-live="off">
-        {visible.map((line, i) => {
+      <ol className="space-y-1.5 p-4 sm:p-5" aria-live="off">
+        {lines.map((line, i) => {
+          // All lines are always laid out (hidden until reached) so the box never changes height.
+          const hidden = !still && i > step;
           const current = !still && i === step;
           const shown = current && typed(line) ? line.text.slice(0, chars) : line.text;
+          const animKey = hidden ? "h" : "v";
           const caret = current && typed(line) && step < lines.length;
           return (
-            <li key={`${i}-${line.kind}`} className="break-words">
+            <li
+              key={`${i}-${line.kind}`}
+              className={cn("break-words", hidden && "invisible")}
+              aria-hidden={hidden || undefined}
+            >
               {line.kind === "agent" && (
                 <span className="text-muted">
                   <span className="text-text/70">agent&gt;</span> {shown}
@@ -131,6 +136,7 @@ export function Terminal({
               {line.kind === "verdict" && (
                 <AnimatePresence>
                   <motion.span
+                    key={animKey}
                     initial={
                       still
                         ? false
