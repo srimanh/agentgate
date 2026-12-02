@@ -1,0 +1,74 @@
+import Image from "next/image";
+import { CASES } from "@/lib/incidents";
+import { CASE_STOPS } from "@/lib/landing-rules";
+import { FileTag, Headline, PaperChapter, Src } from "./Paper";
+
+/** Chapter 03 (paper): evidence board, one card per incident. */
+export function Evidence() {
+  return (
+    <PaperChapter labelledBy="evidence" className="border-t-0">
+      <div className="mx-auto max-w-7xl px-5 pb-24 sm:px-8">
+        <div className="border-t-2 border-line pt-16">
+          <FileTag code="EVIDENCE">It wasn’t a one-off</FileTag>
+          <div className="mt-8 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+            <Headline id="evidence">
+              Four more files.
+              <br />
+              Same pattern.
+            </Headline>
+            <p data-fx="rise" className="max-w-md text-lg leading-relaxed">
+              Different tools, different companies. Every time, an agent had the keys and nothing
+              stood between its decision and the damage.
+            </p>
+          </div>
+        </div>
+        <ul className="mt-12 grid border-2 border-line sm:grid-cols-2 lg:grid-cols-4">
+          {CASES.map((c, i) => (
+            <li
+              key={c.id}
+              data-fx="rise"
+              style={{ ["--d" as string]: `${i * 90}ms` }}
+              className="flex flex-col border-line bg-bg max-sm:[&:not(:last-child)]:border-b-2 sm:max-lg:[&:nth-child(-n+2)]:border-b-2 sm:max-lg:odd:border-r-2 lg:[&:not(:last-child)]:border-r-2"
+            >
+              <p className="ag-tag flex justify-between border-b-2 border-line px-4 py-2.5">
+                <span className="font-bold">[{c.id}]</span>
+                <span className="text-label">{c.date}</span>
+              </p>
+              <div data-fx="develop" className="relative overflow-hidden bg-[#1a0509]">
+                <Image
+                  src={c.img}
+                  alt={c.alt}
+                  width={600}
+                  height={400}
+                  sizes="(min-width: 1024px) 300px, (min-width: 640px) 50vw, 100vw"
+                  className="aspect-[3/2] h-auto w-full object-cover"
+                />
+              </div>
+              <div className="flex flex-1 flex-col gap-4 p-5">
+                <h3 className="font-cond text-2xl font-bold uppercase leading-[1.02]">{c.title}</h3>
+                <p className="text-[17px] leading-relaxed">{c.impact}</p>
+                <div className="mt-auto flex flex-col items-start gap-4 pt-2">
+                  <Src href={c.src}>{c.srcLabel}</Src>
+                  <span
+                    data-fx="stamp"
+                    style={{ ["--d" as string]: `${150 + i * 80}ms` }}
+                    className={`ag-rubber text-[13px] ${CASE_STOPS[c.stop].verdict === "block" ? "text-block" : "text-ask"}`}
+                  >
+                    {CASE_STOPS[c.stop].verdict === "block" ? "Blocked" : "Paused"} by:{" "}
+                    <span className="font-mono normal-case">{CASE_STOPS[c.stop].rule}</span>
+                  </span>
+                  <span className="ag-tag mt-1 text-label">{CASE_STOPS[c.stop].when}</span>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="ag-tag mt-4 text-label">
+          Stamp = the AgentGate rule id that blocks or pauses the action, under the condition
+          printed below it (verdicts checked against the engine). Images are illustrations, not
+          photographs of the incidents.
+        </p>
+      </div>
+    </PaperChapter>
+  );
+}

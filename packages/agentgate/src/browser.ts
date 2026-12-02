@@ -5,6 +5,7 @@
  * so nothing here reads the filesystem. A test keeps DEFAULT_POLICY equal to
  * templates/agentgate.yaml, so the playground can never drift from `init`.
  */
+import { PACKS } from "./packs/index.js";
 import type { Policy } from "./types.js";
 
 export * from "./types.js";
@@ -34,3 +35,37 @@ export const DEFAULT_POLICY: Policy = {
     budget: { max_repeats: 20 },
   },
 };
+
+/** Fixed rule ids the engine, hook and approval flow can emit (checked by test/browser.test.ts). */
+export const BUILTIN_RULE_IDS = [
+  "default",
+  "sql.no-drop",
+  "sql.no-drop-column",
+  "sql.no-truncate",
+  "sql.no-delete-without-where",
+  "sql.no-update-without-where",
+  "sql.drop-index-prod",
+  "shell.opaque-exec",
+  "secrets.exfiltration",
+  "secrets.url-credential",
+  "secrets.cloud-metadata",
+  "secrets.unknown-git-remote",
+  "prod.approval",
+  "prod.unknown-tool",
+  "prod.unreadable-input",
+  "budget.loop",
+  "approval.approved",
+  "approval.denied",
+  "approval.expired",
+] as const;
+
+/** Shell rule id for a `rules.shell.block` pattern (same formula as engine/shell.ts). */
+export const shellRuleId = (pattern: string): string =>
+  `shell.${pattern.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}`;
+
+/** Every rule id reachable with the default policy and shipped packs. */
+export const KNOWN_RULE_IDS: readonly string[] = [
+  ...BUILTIN_RULE_IDS,
+  ...DEFAULT_POLICY.rules.shell.block.map(shellRuleId),
+  ...PACKS.flatMap((p) => p.rules.map((r) => `pack.${p.id}.${r.id}`)),
+];

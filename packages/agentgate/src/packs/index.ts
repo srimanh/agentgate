@@ -2,58 +2,39 @@
  * Pack registry and evaluator. Pure: packs are static data, no IO.
  */
 import type { Action, Decision, Policy } from "../types.js";
-import { inlineScript, parseCommands, type SimpleCommand } from "../engine/shell.js";
 import { corePack } from "./core.js";
 import { AI_PACKS } from "./ai/index.js";
-import { parseForMatch } from "./parse.js";
-import type { CommandMatcher, FlagSpec, Pack, PackRule } from "./types.js";
+import { INFRA_PACKS } from "./infra.js";
+import { shellMatches } from "./parse.js";
+import type { Pack, PackRule } from "./types.js";
 
 export type * from "./types.js";
-export { expandLong, parseForMatch } from "./parse.js";
+export { expandLong, parseForMatch, hasFlag } from "./parse.js";
 
 /** All shipped packs. */
-export const PACKS: readonly Pack[] = [corePack, ...AI_PACKS];
+export const PACKS: readonly Pack[] = [corePack, ...INFRA_PACKS, ...AI_PACKS];
 
 /** Packs enabled when the policy has no `packs` key. */
 export const DEFAULT_PACKS: readonly string[] = ["core"];
 
-/** Same cap as checkShell: deeper nesting is already reported as opaque. */
-const MAX_DEPTH = 3;
+/**
+ * Named bundles a policy can list in `packs` instead of single ids.
+ * `recommended` = every shipped pack, computed so new packs join automatically.
+ */
+export const PACK_PRESETS: Readonly<Record<string, readonly string[]>> = {
+  recommended: PACKS.map((p) => p.id),
+};
+
+/** Expand presets in place, keeping first-seen order and dropping duplicates. */
+export const resolvePackIds = (ids: readonly string[]): string[] => [
+  ...new Set(ids.flatMap((id) => PACK_PRESETS[id] ?? [id])),
+];
 
 export const getPack = (id: string): Pack | undefined => PACKS.find((p) => p.id === id);
 
 /** Enabled pack ids for a policy (types.ts is frozen, so `packs` is read as optional extra). */
 export const enabledPacks = (policy: Policy): readonly string[] =>
-  (policy as Policy & { packs?: string[] }).packs ?? DEFAULT_PACKS;
-
-/** `-r` also matches clustered short flags like `-rf`; longer flags match exactly (after expansion). */
-export function hasFlag(flags: string[], spec: FlagSpec): boolean {
-  return [spec].flat().some((f) => {
-    if (flags.includes(f)) return true;
-    return /^-[a-zA-Z]$/.test(f) && flags.some((w) => /^-[a-zA-Z]+$/.test(w) && w.includes(f[1]));
-  });
-}
-
-function commandMatches(m: CommandMatcher, c: SimpleCommand): boolean {
-  if (c.words[0].toLowerCase() !== m.command) return false;
-  const p = parseForMatch(c.words, m.subcommand !== undefined);
-  if (m.subcommand !== undefined && p.sub !== m.subcommand) return false;
-  if (m.flagsAll && !m.flagsAll.every((s) => hasFlag(p.flags, s))) return false;
-  if (m.flagsAny && !m.flagsAny.some((s) => hasFlag(p.flags, s))) return false;
-  if (m.argsRegex && !p.args.some((a) => m.argsRegex!.test(a))) return false;
-  if (m.where && !m.where(p)) return false;
-  return true;
-}
-
-/** Any simple command in the line (recursing into `bash -c`) matches. */
-function shellMatches(m: CommandMatcher, cmd: string, depth = 0): boolean {
-  if (depth > MAX_DEPTH) return false;
-  return parseCommands(cmd).some((c) => {
-    if (commandMatches(m, c)) return true;
-    const inner = inlineScript(c.words);
-    return inner !== undefined && shellMatches(m, inner, depth + 1);
-  });
-}
+  resolvePackIds((policy as Policy & { packs?: string[] }).packs ?? DEFAULT_PACKS);
 
 /** Does this rule fire for this action? */
 export function ruleMatches(rule: PackRule, a: Action): boolean {

@@ -75,6 +75,24 @@ If `.claude/settings.json` contains malformed JSON or invalid `hooks` structure,
 | Production writes   | Any write to a target in `production_targets`                                           | ask     |
 | Runaway loops       | Same action repeated more than 20 times                                                 | block   |
 
+## Rule packs
+
+`core` is on by default. Enable more in `agentgate.yaml` with `packs: [recommended]` (all packs) or by id. List them with `agentgate packs list`.
+
+| Pack               | Covers                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `core`             | `find -delete`, `rm --recursive --force`, force/mirror/delete pushes                   |
+| `filesystem`       | `dd of=/dev/...`, `mkfs`, `wipefs`, `shred`, `chmod -R /`, `truncate -s 0`             |
+| `git`              | `reset --hard`, `clean -f`, `checkout -- .`, `branch -D`, stash drop, history rewrites |
+| `postgres-mysql`   | `dropdb`, inline DROP/TRUNCATE/unscoped DELETE, `mysqladmin drop`                      |
+| `mongodb-redis`    | `dropDatabase()`, collection drops, `FLUSHALL`, `SHUTDOWN`, scan+DEL                   |
+| `kubernetes`       | `delete ns`, `delete --all`, PVC/CRD/node deletes, drain, scale to 0, `helm uninstall` |
+| `docker`           | `system prune`, volume rm/prune, `compose down -v`, image prune, `rm -f`               |
+| `terraform-pulumi` | `destroy`, `apply -auto-approve`, state surgery, `pulumi destroy`, `up --yes`          |
+| `aws`              | `s3 rm --recursive`, `s3 sync --delete`, EC2/RDS/DynamoDB deletes, CloudFormation, IAM |
+| `gcp-azure`        | `gcloud projects delete`, SQL/GKE/storage deletes, `gsutil rm`, `az group delete`      |
+| `system`           | fork bombs, `shutdown`/`reboot`, `iptables -F`/`ufw disable`, stopping `sshd`          |
+
 ## Repository layout
 
 ```

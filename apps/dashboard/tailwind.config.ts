@@ -14,10 +14,15 @@ const config: Config = {
         allow: "var(--ag-allow)",
         ask: "var(--ag-ask)",
         block: "var(--ag-block)",
+        crimson: "#97192c",
+        amber: "#ffb000",
       },
       fontFamily: {
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
         display: ["var(--font-display)", "ui-sans-serif", "sans-serif"],
+        cond: ["var(--font-cond)", "ui-sans-serif", "sans-serif"],
+        serif: ["var(--font-serif)", "ui-serif", "Georgia", "serif"],
+        hand: ["var(--font-hand)", "cursive"],
       },
       letterSpacing: { label: "0.12em", tightest: "-0.045em" },
       keyframes: {

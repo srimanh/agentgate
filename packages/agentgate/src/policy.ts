@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument, LineCounter, isNode, type Document } from "yaml";
 import type { Policy } from "./types.js";
-import { getPack } from "./packs/index.js";
+import { getPack, PACK_PRESETS } from "./packs/index.js";
 
 /** Where in the file an error points. 1-based, like editors show it. */
 export interface Position {
@@ -117,7 +117,7 @@ export function validatePolicy(raw: unknown): Policy {
 function validatePacks(packs: unknown): void {
   if (packs === undefined) return;
   if (!isStrArr(packs)) throw fail("packs", "a list of pack ids", packs);
-  const bad = packs.find((id) => !getPack(id));
+  const bad = packs.find((id) => !getPack(id) && !PACK_PRESETS[id]);
   if (bad !== undefined) throw new PolicyError("packs", `has unknown pack ${found(bad)}`);
 }
 
