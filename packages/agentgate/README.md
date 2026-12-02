@@ -24,7 +24,7 @@ This creates `agentgate.yaml` and registers a Claude Code `PreToolUse` hook in `
 - Secrets (`.env`, `*_KEY`, `*_TOKEN`) sent to unknown domains
 - The same action repeated more than 20 times in a session
 
-Writes to targets listed in `production_targets` need human approval.
+Writes to targets listed in `production_targets` need human approval. For MCP tools the target is the server name from `.mcp.json` (`mcp__<server>__<tool>`), matched case-insensitively; unknown tools and SQL tools whose SQL cannot be read on a production server also ask. For Bash, `psql`/`mysql`/`pg_dump`/`pg_restore` commands are matched when a target name appears in the command (`-h`, `host=`, `PGHOST=`, URLs); this is best effort, since env vars set elsewhere and service files are not resolved.
 
 ## Programmatic use
 

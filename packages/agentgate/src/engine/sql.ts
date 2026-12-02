@@ -7,6 +7,7 @@
  * Postgres feature, e.g. `DROP DATABASE`), we fall back to a conservative
  * keyword check rather than allowing it.
  */
+import { isProductionTarget } from "./targets.js";
 import pkg from "node-sql-parser";
 import type { Decision, Policy } from "../types.js";
 
@@ -159,7 +160,7 @@ const askDropIndex = (): Decision =>
 export function checkSql(sql: string, policy: Policy, target?: string): Decision | null {
   const r = policy.rules.sql;
   // Only an explicit, non-production target is trusted; a missing target could hide prod.
-  const safe = target !== undefined && !policy.production_targets.includes(target);
+  const safe = target !== undefined && !isProductionTarget(target, policy);
   const statements = parse(sql);
   if (!statements) return checkUnparsed(sql, r, safe);
 

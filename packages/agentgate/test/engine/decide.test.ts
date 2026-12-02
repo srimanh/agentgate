@@ -11,6 +11,10 @@ describe("Production approval", () => {
     expect(run(action("sql", "SELECT 1", "prod-db")).decision).toBe("allow"));
   it("block takes priority over ask", () =>
     expect(run(action("sql", "DROP TABLE users", "prod-db")).decision).toBe("block"));
+  it("matches production targets case-insensitively", () =>
+    expect(run(action("sql", "UPDATE t SET a=1 WHERE id=1", "PROD-DB")).decision).toBe("ask"));
+  it("allows writes on a non-production target", () =>
+    expect(run(action("sql", "UPDATE t SET a=1 WHERE id=1", "staging-db")).decision).toBe("allow"));
 });
 
 describe("Loop breaker", () => {

@@ -87,7 +87,7 @@ npm run test:coverage -w agentgate
 npm run dev -w dashboard         # http://localhost:3000
 ```
 
-Copy `.env.example` to `.env` for the dashboard. Never commit real keys.
+Copy `.env.example` to `apps/dashboard/.env.local` for the dashboard. Never commit real keys. See [docs/engineering/supabase-setup.md](docs/engineering/supabase-setup.md) for Supabase setup.
 
 ## Roadmap
 
@@ -99,7 +99,7 @@ Copy `.env.example` to `.env` for the dashboard. Never commit real keys.
 
 ## Documentation
 
-Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md).
+Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md). See the [Slack setup guide](docs/project/slack-setup.md) for Slack integration configuration and testing.
 
 ## Deploy
 

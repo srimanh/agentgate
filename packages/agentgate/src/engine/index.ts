@@ -14,6 +14,7 @@ import { checkSql, isWriteSql } from "./sql.js";
 import { checkShell } from "./shell.js";
 import { checkSecrets } from "./secrets.js";
 import { checkBudget } from "./budget.js";
+import { isProductionTarget } from "./targets.js";
 
 /**
  * The brain. Deterministic: rules decide, AI only explains (later).
@@ -40,7 +41,7 @@ export function decide(a: Action, policy: Policy, budgetStore?: Map<string, numb
   if (asked) return asked;
 
   // ENG-5: production writes need a human.
-  if (a.target && policy.production_targets.includes(a.target)) {
+  if (isProductionTarget(a.target, policy)) {
     const write = a.tool === "sql" ? isWriteSql(a.input) : a.tool !== "file";
     if (write)
       return {
