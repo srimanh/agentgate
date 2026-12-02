@@ -1,10 +1,18 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui";
-import { truncate, type FeedEvent } from "@/lib/feed";
+import { eventHref, truncate, type FeedEvent } from "@/lib/feed";
 import { clock } from "./format";
 
 /** DSH-1: console-styled feed. Rows marked `fresh` slide in via CSS (`.ag-row-in`). */
-export function FeedTable({ rows, fresh }: { rows: FeedEvent[]; fresh: Set<string> }) {
+export function FeedTable({
+  rows,
+  fresh,
+  demo = false,
+}: {
+  rows: FeedEvent[];
+  fresh: Set<string>;
+  demo?: boolean;
+}) {
   return (
     <div className="overflow-x-auto border border-line bg-surface">
       <table className="w-full min-w-[860px] border-collapse text-left text-sm">
@@ -32,7 +40,7 @@ export function FeedTable({ rows, fresh }: { rows: FeedEvent[]; fresh: Set<strin
               <td className="px-3 py-2 uppercase text-muted">{e.tool}</td>
               <td className="max-w-[28rem] px-3 py-2">
                 <Link
-                  href={`/dashboard/events/${e.id}`}
+                  href={eventHref(e.id, demo)}
                   className="block truncate text-text after:absolute after:inset-0 focus-visible:outline-none group-focus-within:underline"
                   title={e.input}
                 >

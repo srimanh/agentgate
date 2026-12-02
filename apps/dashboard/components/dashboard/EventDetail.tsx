@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge, Card, SectionLabel } from "@/components/ui";
-import { approvalTimeline, type FeedApproval, type FeedEvent } from "@/lib/feed";
+import { approvalTimeline, isEventId, type FeedApproval, type FeedEvent } from "@/lib/feed";
+import { GENERIC_ERROR } from "@/lib/use-live";
 import { browserDb, hasBrowserDb } from "@/lib/supabase-browser";
 import { demoApprovals, demoEvents } from "@/lib/demo";
 import { CopyButton } from "./CopyButton";
@@ -12,24 +13,27 @@ type State =
   | { kind: "loading" }
   | { kind: "offline" }
   | { kind: "missing" }
-  | { kind: "error"; message: string }
+  | { kind: "error" }
   | { kind: "ok"; event: FeedEvent; approvals: FeedApproval[] };
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** DSH-2: one event + its approval history, fetched with the anon key (RLS read). */
-export function EventDetail({ id }: { id: string }) {
+/** Sample rows are used only when `demo` (from `?demo=1`) is set and no DB env exists. */
+export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
     if (!hasBrowserDb()) {
+      if (!demo) {
+        setState({ kind: "offline" });
+        return;
+      }
       const ev = demoEvents(Date.now()).find((e) => e.id === id);
       setState(
-        ev ? { kind: "ok", event: ev, approvals: demoApprovals([ev]) } : { kind: "offline" },
+        ev ? { kind: "ok", event: ev, approvals: demoApprovals([ev]) } : { kind: "missing" },
       );
       return;
     }
-    if (!UUID_RE.test(id)) {
+    if (!isEventId(id)) {
       setState({ kind: "missing" });
       return;
     }
@@ -41,8 +45,13 @@ export function EventDetail({ id }: { id: string }) {
         db.from("approvals").select("*").eq("event_id", id).order("created_at"),
       ]).then(([ev, ap]) => {
         if (!alive) return;
-        if (ev.error) setState({ kind: "error", message: ev.error.message });
-        else if (!ev.data) setState({ kind: "missing" });
+        if (ev.error) {
+          console.error("[agentgate] loading event failed", ev.error);
+          setState({ kind: "error" });
+        } else if (ap.error) {
+          console.error("[agentgate] loading approvals failed", ap.error);
+          setState({ kind: "error" });
+        } else if (!ev.data) setState({ kind: "missing" });
         else
           setState({
             kind: "ok",
@@ -54,7 +63,7 @@ export function EventDetail({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, demo]);
 
   if (state.kind === "loading")
     return (
@@ -69,7 +78,7 @@ export function EventDetail({ id }: { id: string }) {
         body="Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to load events."
       />
     );
-  if (state.kind === "error") return <Notice title="Could not load event" body={state.message} />;
+  if (state.kind === "error") return <Notice title="Could not load event" body={GENERIC_ERROR} />;
   if (state.kind === "missing")
     return (
       <Notice
@@ -81,6 +90,7 @@ export function EventDetail({ id }: { id: string }) {
   const e = state.event;
   return (
     <article className="flex flex-col gap-10">
+      {demo && !hasBrowserDb() && <DemoBanner />}
       <header className="flex flex-col gap-4">
         <p className="ag-label tabular-nums">Event · {e.id}</p>
         <div className="flex flex-wrap items-center gap-4">
@@ -184,6 +194,15 @@ function Timeline({ approval }: { approval: FeedApproval }) {
         <li className="ag-label pt-1">Waiting for a decision in Slack…</li>
       )}
     </ol>
+  );
+}
+
+function DemoBanner() {
+  return (
+    <p role="note" className="border border-ask/40 bg-ask/5 p-3 text-sm">
+      <span className="ag-label text-ask">Demo data</span>
+      <span className="ml-3 text-muted">Sample event for preview. Not a real agent action.</span>
+    </p>
   );
 }
 
