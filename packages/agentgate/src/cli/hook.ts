@@ -22,52 +22,105 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /**
  * Split a Claude Code MCP tool name `mcp__<server>__<tool>` into its parts.
- * Server names may contain dashes or single underscores; the first `__` after
- * the prefix separates server from tool. Returns null for non-MCP tools.
+ * Server names may themselves contain `__`, so configured production targets
+ * are tried first (longest prefix wins, case-insensitive); otherwise the first
+ * `__` after the prefix separates server from tool. Returns null for non-MCP tools.
  */
-export function parseMcpName(name: string): { server: string; tool: string } | null {
-  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+export function parseMcpName(
+  name: string,
+  targets: string[] = [],
+): { server: string; tool: string } | null {
+  const lower = name.toLowerCase();
+  const hit = [...targets]
+    .sort((x, y) => y.length - x.length)
+    .find((t) => lower.startsWith(`mcp__${t.toLowerCase()}__`) && name.length > t.length + 7);
+  if (hit) return { server: hit, tool: name.slice(hit.length + 7) };
+  const m = /^mcp__(.+?)__(.+)$/i.exec(name);
   return m ? { server: m[1], tool: m[2] } : null;
 }
 
-/** MCP tools whose name says they run SQL. */
-const SQL_TOOL = /query|sql|execute/i;
+/** MCP tool names, server names and input keys that say "this runs SQL". */
+const SQL_TOOL = /query|sql|execute|migration|migrate/i;
+const SQL_SERVER = /postgres|supabase|mysql|sqlite|db/i;
+const SQL_KEYS = ["sql", "query", "statement", "statements", "command", "q", "body"];
 
-/** Map a Claude Code tool call to our Action. Returns null for tools we don't guard. */
-export function toAction(h: HookInput, user = process.env.USER ?? "unknown"): Action | null {
+/** True if `ti` has a key we read SQL from (even if empty). */
+const hasSqlKey = (ti: Record<string, unknown>) => SQL_KEYS.some((k) => k in ti);
+
+/**
+ * Every SQL-ish string in a tool input: values of known keys, string items of
+ * arrays, and one level of nesting (`{params: {sql}}`). All are checked, not just
+ * the first, so `{sql: "SELECT 1", query: "DROP ..."}` cannot hide the DROP.
+ */
+export function sqlInputs(ti: Record<string, unknown>, depth = 0): string[] {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(ti)) {
+    const known = SQL_KEYS.includes(k.toLowerCase());
+    const items = Array.isArray(v) ? v : [v];
+    for (const item of items) {
+      if (known && typeof item === "string" && item.trim()) out.push(item);
+      else if (depth === 0 && item && typeof item === "object" && !Array.isArray(item))
+        out.push(...sqlInputs(item as Record<string, unknown>, 1));
+    }
+  }
+  return out;
+}
+
+const isSqlTool = (mcp: { server: string; tool: string }, ti: Record<string, unknown>) =>
+  SQL_TOOL.test(mcp.tool) || SQL_SERVER.test(mcp.server) || hasSqlKey(ti);
+
+/** A guarded action plus the MCP server it came from (for unknown-tool checks). */
+export interface Resolved {
+  action: Action | null;
+  server?: string;
+}
+
+/**
+ * Map a Claude Code tool call to our Action, resolving the target once against
+ * the configured production targets. Action is null for tools we don't guard.
+ */
+export function resolve(h: HookInput, targets: string[] = [], user = currentUser()): Resolved {
   const name = h.tool_name ?? "";
   const ti = h.tool_input ?? {};
-  const mcp = parseMcpName(name);
+  const mcp = parseMcpName(name, targets);
   let tool: Tool | null = null;
   let input = "";
   if (name === "Bash") [tool, input] = ["shell", str(ti.command)];
   else if (name === "WebFetch") [tool, input] = ["http", str(ti.url)];
-  else if (mcp && SQL_TOOL.test(mcp.tool))
-    [tool, input] = ["sql", str(ti.sql) || str(ti.query) || str(ti.statement)];
+  else if (mcp && isSqlTool(mcp, ti)) [tool, input] = ["sql", sqlInputs(ti).join(";\n")];
   else if (name === "Write" || name === "Edit") [tool, input] = ["file", str(ti.file_path)];
-  if (!tool) return null;
+  if (!tool) return { action: null, server: mcp?.server };
   // ENG-5: the MCP server name is the target; production is decided by the policy, not the name.
-  const target = mcp?.server ?? (str(ti.target) || undefined);
-  return { tool, input, target, sessionId: h.session_id ?? "unknown", user };
+  const target =
+    mcp?.server ?? (str(ti.target) || (tool === "shell" ? shellTarget(input, targets) : undefined));
+  return {
+    action: { tool, input, target, sessionId: h.session_id ?? "unknown", user },
+    server: mcp?.server,
+  };
 }
 
+const currentUser = () => process.env.USER ?? "unknown";
+
+/** Back-compat wrapper: Action for a tool call (no production targets known). */
+export function toAction(h: HookInput, user = currentUser()): Action | null {
+  return resolve(h, [], user).action;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
- * Best effort: find which production target a `psql` / `mysql` command talks to,
- * by looking for a target name as a host (`-h name`, `--host=name`) or inside a
- * connection URL (`postgres://u@name:5432/db`). Hosts are matched by name or by
- * the first DNS label (`main-db.internal` -> `main-db`). Limits: env vars
- * (PGHOST, DATABASE_URL), service files and IP addresses are not resolved.
+ * Best effort: find which production target a `psql` / `mysql` / `pg_dump` /
+ * `pg_restore` command talks to. Any target name appearing as a whole word
+ * (bounded by start/end, whitespace, quotes, `=`, `@`, `/`, `:` or `.`) counts:
+ * `-h 'name'`, `--host=name`, `host=name`, `PGHOST=name`, `postgres://u@name.internal/db`.
+ * Over-matching only asks more (fail safe). Env vars set elsewhere, service files
+ * and IP addresses are not resolved.
  */
 export function shellTarget(command: string, targets: string[]): string | undefined {
-  if (!/\b(psql|mysql)\b/.test(command)) return undefined;
-  const hosts = [
-    ...command.matchAll(/(?:-h\s*|--host[=\s]+)([\w.-]+)/g),
-    ...command.matchAll(/\w+:\/\/(?:[^@\s/]*@)?([\w.-]+)/g),
-  ].map((m) => m[1].toLowerCase());
-  return targets.find((t) => {
-    const want = t.toLowerCase();
-    return hosts.some((h) => h === want || h.split(".")[0] === want);
-  });
+  if (!/\b(psql|mysql|pg_dump|pg_restore)\b/.test(command)) return undefined;
+  return targets.find((t) =>
+    new RegExp(`(^|[\\s'"=@/:])${escapeRe(t)}(?=$|[\\s'"/:.;])`, "i").test(command),
+  );
 }
 
 /** Claude Code PreToolUse output format. */
@@ -96,18 +149,40 @@ export function evaluateHook(
   } catch {
     return { action: null, decision: failSafe("could not parse hook input") };
   }
-  const action = toAction(input);
-  const mcp = parseMcpName(input.tool_name ?? "");
-  if (!action && !mcp) return { action: null, decision: null };
+  const name = input.tool_name ?? "";
+  // Cheap pre-check so an unguarded tool never needs the policy.
+  if (!/^mcp__/i.test(name) && !toAction(input)) return { action: null, decision: null };
+  let action: Action | null = null;
   try {
     const policy = load();
-    if (!action) return { action: null, decision: unknownProdTool(mcp!.server, policy) };
-    if (action.tool === "shell" && !action.target)
-      action.target = shellTarget(action.input, policy.production_targets);
+    const r = resolve(input, policy.production_targets);
+    action = r.action;
+    if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
+    if (action.tool === "sql") return { action, decision: decideSql(action, input, policy) };
     return { action, decision: decide(action, policy) };
   } catch (e) {
     return { action, decision: failSafe((e as Error).message) };
   }
+}
+
+const RANK = { allow: 0, ask: 1, block: 2 } as const;
+
+/**
+ * SQL tools: decide every extracted statement and keep the strictest result
+ * (block > ask > allow). On production, input we cannot read asks (ADR 0002).
+ */
+function decideSql(action: Action, h: HookInput, policy: Policy): Decision {
+  const inputs = sqlInputs(h.tool_input ?? {});
+  if (inputs.length === 0 && isProductionTarget(action.target, policy))
+    return {
+      decision: "ask",
+      rule: "prod.unreadable-input",
+      reason: `No SQL found in input for production target "${action.target}"`,
+      risk: "medium",
+    };
+  return (inputs.length ? inputs : [""])
+    .map((input) => decide({ ...action, input }, policy))
+    .reduce((a, b) => (RANK[b.decision] > RANK[a.decision] ? b : a));
 }
 
 /**
