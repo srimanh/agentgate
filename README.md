@@ -91,6 +91,7 @@ If `.claude/settings.json` contains malformed JSON or invalid `hooks` structure,
 | `terraform-pulumi` | `destroy`, `apply -auto-approve`, state surgery, `pulumi destroy`, `up --yes`          |
 | `aws`              | `s3 rm --recursive`, `s3 sync --delete`, EC2/RDS/DynamoDB deletes, CloudFormation, IAM |
 | `gcp-azure`        | `gcloud projects delete`, SQL/GKE/storage deletes, `gsutil rm`, `az group delete`      |
+| `system`           | fork bombs, `shutdown`/`reboot`, `iptables -F`/`ufw disable`, stopping `sshd`          |
 
 ## Repository layout
 
