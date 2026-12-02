@@ -4,13 +4,14 @@
 import type { Action, Decision, Policy } from "../types.js";
 import { inlineScript, parseCommands, type SimpleCommand } from "../engine/shell.js";
 import { corePack } from "./core.js";
+import { AI_PACKS } from "./ai/index.js";
 import { COMMAND_SPECS, type CommandSpec } from "./commands.js";
 import type { CommandMatcher, FlagSpec, Pack, PackRule, ParsedCommand } from "./types.js";
 
 export type * from "./types.js";
 
 /** All shipped packs. */
-export const PACKS: readonly Pack[] = [corePack];
+export const PACKS: readonly Pack[] = [corePack, ...AI_PACKS];
 
 /** Packs enabled when the policy has no `packs` key. */
 export const DEFAULT_PACKS: readonly string[] = ["core"];
