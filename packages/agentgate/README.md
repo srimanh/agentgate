@@ -3,10 +3,22 @@
 Runtime firewall for AI coding agents. Checks every action **before** it runs and decides **allow**, **ask** (human approval) or **block**.
 
 ```bash
-npx agentgate init
+# From a local tarball (npm pack) or once published to npm
+npm install -D ./agentgate-0.1.0.tgz   # or: npx agentgate init
+npx --no-install agentgate init
 ```
 
-This creates `agentgate.yaml` and registers a Claude Code `PreToolUse` hook in `.claude/settings.json`.
+This creates `agentgate.yaml` (default rules) and registers a Claude Code `PreToolUse` hook (`npx agentgate hook`) in `.claude/settings.json`. If `.claude/settings.json` already exists with invalid JSON or non-object `hooks`, `init` exits non-zero without modifying files.
+
+### Verify locally without a Claude Code account
+
+```bash
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | npx --no-install agentgate hook
+# -> permissionDecision: "allow"
+
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | npx --no-install agentgate hook
+# -> permissionDecision: "deny"
+```
 
 ## Commands
 
