@@ -161,3 +161,42 @@ body {
     transform: translateY(12px);
   }
 }
+
+/* Dashboard feed (DSH-1): live rows slide in with a verdict-coloured edge. */
+@keyframes ag-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes ag-row-flash {
+  from {
+    background-color: var(--ag-row-tint);
+  }
+}
+.ag-row-in {
+  animation:
+    ag-row-in 0.35s ease-out both,
+    ag-row-flash 1.6s ease-out;
+  box-shadow: inset 2px 0 0 var(--ag-row-edge);
+}
+.ag-row-allow {
+  --ag-row-edge: var(--ag-allow);
+  --ag-row-tint: rgb(0 208 132 / 0.12);
+}
+.ag-row-ask {
+  --ag-row-edge: var(--ag-ask);
+  --ag-row-tint: rgb(255 194 71 / 0.12);
+}
+.ag-row-block {
+  --ag-row-edge: var(--ag-block);
+  --ag-row-tint: rgb(255 59 48 / 0.18);
+}
+@keyframes ag-skeleton {
+  50% {
+    opacity: 0.4;
+  }
+}
+.ag-skeleton {
+  animation: ag-skeleton 1.2s ease-in-out infinite;
+}
