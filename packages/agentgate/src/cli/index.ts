@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { runInit } from "./init.js";
+import { InitError, runInit } from "./init.js";
 import { runHook } from "./hook.js";
 import { decide } from "../engine/index.js";
 import { loadPolicy, PolicyError } from "../policy.js";
@@ -30,7 +30,7 @@ async function main() {
   }
 }
 main().catch((e) => {
-  // A broken policy is a user error: show the clean message, not a stack trace.
-  console.error(e instanceof PolicyError ? `agentgate: ${e.message}` : e);
+  // A broken policy or settings file is a user error: show the clean message, not a stack trace.
+  console.error(e instanceof PolicyError || e instanceof InitError ? `agentgate: ${e.message}` : e);
   process.exit(1);
 });
