@@ -99,4 +99,26 @@ export const COMMAND_SPECS: Readonly<Record<string, CommandSpec>> = {
   docker: {
     globalOptsWithValue: ["-H", "--host", "--context", "--config", "-c", "--log-level"],
   },
+  aws: {
+    globalOptsWithValue: [
+      "--profile",
+      "--region",
+      "--output",
+      "--endpoint-url",
+      "--query",
+      "--cli-read-timeout",
+      "--cli-connect-timeout",
+      "--color",
+      "--ca-bundle",
+    ],
+  },
+  gcloud: {
+    globalOptsWithValue: ["--project", "--account", "--configuration", "--verbosity", "--format"],
+  },
+  az: { globalOptsWithValue: ["--subscription", "--output", "-o", "--query"] },
+  helm: { globalOptsWithValue: ["-n", "--namespace", "--kube-context", "--kubeconfig"] },
+  "redis-cli": {
+    globalOptsWithValue: ["-h", "-p", "-a", "-n", "-u", "-s", "--user", "--pass", "-r", "-i"],
+  },
+  mongosh: { globalOptsWithValue: ["--host", "--port", "-u", "--username", "-p", "--password"] },
 };
