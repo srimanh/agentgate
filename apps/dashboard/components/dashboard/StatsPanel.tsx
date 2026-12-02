@@ -8,7 +8,7 @@ const CARDS = [
   { key: "block", label: "Blocked", tone: "text-block" },
 ] as const;
 
-/** DSH-3: last-24h counts + top 5 rules. */
+/** DSH-3: last-24h counts (exact server counts when available) + top 5 rules of loaded events. */
 export function StatsPanel({ stats }: { stats: Stats }) {
   const max = stats.topRules[0]?.count ?? 1;
   return (
@@ -20,11 +20,10 @@ export function StatsPanel({ stats }: { stats: Stats }) {
             <dd className={`font-display text-4xl font-semibold tabular-nums ${c.tone}`}>
               {stats[c.key].toLocaleString("en-US")}
             </dd>
-            <span className="ag-label text-muted">last 24h</span>
           </div>
         ))}
       </dl>
-      <Card label="Top rules · 24h" className="border-0">
+      <Card label="Top rules · loaded events" className="border-0">
         {stats.topRules.length === 0 ? (
           <p className="text-sm text-muted">No rules triggered yet.</p>
         ) : (

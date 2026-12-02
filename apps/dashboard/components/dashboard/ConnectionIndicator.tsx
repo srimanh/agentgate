@@ -39,8 +39,11 @@ export function ConnectionIndicator({
         )}
       />
       <span className={ok ? "text-allow" : "text-text"}>{LABEL[status]}</span>
-      {lastAt && now && (
-        <span className="tabular-nums">· last event {relativeAgo(lastAt, now)}</span>
+      {/* Rendered on the server too (placeholder) so hydration doesn't shift layout. */}
+      {lastAt && (
+        <span className="whitespace-nowrap tabular-nums">
+          · last event {now ? relativeAgo(lastAt, now) : "…"}
+        </span>
       )}
     </p>
   );

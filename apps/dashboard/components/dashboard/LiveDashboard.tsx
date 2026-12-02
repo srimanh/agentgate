@@ -1,8 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SectionLabel } from "@/components/ui";
-import { computeStats, filterEvents, type FeedEvent, type FeedFilter } from "@/lib/feed";
-import { useEvents } from "@/lib/use-live";
+import {
+  computeStats,
+  filterEvents,
+  withCounts,
+  type FeedEvent,
+  type FeedFilter,
+} from "@/lib/feed";
+import { useEvents, useVerdictCounts } from "@/lib/use-live";
+import { hasBrowserDb } from "@/lib/supabase-browser";
 import { demoEvents } from "@/lib/demo";
 import { ConnectionIndicator } from "./ConnectionIndicator";
 import { FeedFilters } from "./FeedFilters";
@@ -29,7 +36,8 @@ function useFreshIds(rows: FeedEvent[], loaded: boolean): Set<string> {
 
 export function LiveDashboard({ demo = false }: { demo?: boolean }) {
   const live = useEvents();
-  const useDemo = demo && live.status === "offline";
+  // Decided from build-time env (not hook status) so SSR already renders demo rows: no layout shift.
+  const useDemo = demo && !hasBrowserDb();
   const [demoRows] = useState(() => (demo ? demoEvents(Date.now()) : []));
   const rows = useDemo ? demoRows : live.rows;
   const loaded = useDemo || live.loaded;
@@ -41,7 +49,11 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
   const fresh = useFreshIds(rows, loaded);
   const shown = useMemo(() => filterEvents(rows, filter), [rows, filter]);
   // Stats recompute when rows change; 24h window uses the time of that change.
-  const stats = useMemo(() => computeStats(rows, Date.now()), [rows]);
+  const counts = useVerdictCounts(useDemo ? null : live.lastEventAt);
+  const stats = useMemo(
+    () => withCounts(computeStats(rows, Date.now()), useDemo ? null : counts),
+    [rows, counts, useDemo],
+  );
   const lastAt = live.lastEventAt ?? (rows[0] && loaded ? Date.parse(rows[0].created_at) : null);
 
   return (
@@ -59,7 +71,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
       {live.status === "offline" && !useDemo && <NotConnected />}
       {live.status === "error" && (
         <p role="alert" className="border border-block/50 bg-block/10 p-3 text-sm text-block">
-          Could not load events: {live.error}
+          {live.error}
         </p>
       )}
 
@@ -71,7 +83,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
       </section>
 
       {/* DSH-4 approvals panel goes here (built separately). Use `useApprovals()` from lib/use-live. */}
-      <section aria-label="Pending approvals" data-slot="approvals-panel" />
+      <div data-slot="approvals-panel" />
 
       <section aria-labelledby="feed" className="flex flex-col gap-4">
         <SectionLabel index="02">
@@ -91,7 +103,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
             hint="Clear the search or pick another verdict."
           />
         ) : (
-          <FeedTable rows={shown} fresh={fresh} />
+          <FeedTable rows={shown} fresh={fresh} demo={useDemo} />
         )}
         <p className="ag-label">
           Showing {shown.length} of {rows.length} · newest first
@@ -129,7 +141,12 @@ function Empty({ title, hint }: { title: string; hint: string }) {
 
 function FeedSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading events" className="border border-line bg-surface">
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading events"
+      className="border border-line bg-surface"
+    >
       {Array.from({ length: 6 }, (_, i) => (
         <div key={i} className="flex gap-4 border-b border-line/70 px-3 py-3 last:border-0">
           {[12, 10, 8, 40, 10, 14].map((w, j) => (
