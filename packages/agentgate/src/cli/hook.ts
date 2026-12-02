@@ -9,6 +9,7 @@ import type { Action, Decision, Policy, Tool } from "../types.js";
 import { decide } from "../engine/index.js";
 import { isProductionTarget } from "../engine/targets.js";
 import { loadPolicy } from "../policy.js";
+import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
 import { sendEvent } from "./report.js";
 
 /** Shape Claude Code sends to PreToolUse hooks on stdin. */
@@ -142,7 +143,7 @@ export function toHookOutput(d: Decision) {
 export function evaluateHook(
   raw: string,
   load = loadPolicy,
-): { action: Action | null; decision: Decision | null } {
+): { action: Action | null; decision: Decision | null; approvalTimeoutSeconds?: number } {
   let input: HookInput;
   try {
     input = JSON.parse(raw || "{}") as HookInput;
@@ -158,8 +159,11 @@ export function evaluateHook(
     const r = resolve(input, policy.production_targets);
     action = r.action;
     if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
-    if (action.tool === "sql") return { action, decision: decideSql(action, input, policy) };
-    return { action, decision: decide(action, policy) };
+    const approvalTimeoutSeconds = policy.approval.timeout_seconds;
+    if (action.tool === "sql") {
+      return { action, decision: decideSql(action, input, policy), approvalTimeoutSeconds };
+    }
+    return { action, decision: decide(action, policy), approvalTimeoutSeconds };
   } catch (e) {
     return { action, decision: failSafe((e as Error).message) };
   }
@@ -206,12 +210,36 @@ const failSafe = (why: string): Decision => ({
   risk: "medium",
 });
 
-export async function runHook(): Promise<void> {
+export async function runHook(
+  resolveRemoteApproval: typeof resolveApproval = resolveApproval,
+  reportEvent: typeof sendEvent = sendEvent,
+): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision } = evaluateHook(raw);
+  const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
   if (!decision) return; // not a guarded tool: no output, Claude Code continues
+
+  if (
+    action &&
+    decision.decision === "ask" &&
+    decision.rule !== "agentgate.error" &&
+    hasApprovalApiUrl()
+  ) {
+    // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.
+    let finalDecision = decision;
+    try {
+      finalDecision = await resolveRemoteApproval(action, decision, {
+        policyTimeoutSeconds: approvalTimeoutSeconds,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "unexpected error";
+      process.stderr.write(`[agentgate] approval resolution error (${msg}); asking locally\n`);
+    }
+    process.stdout.write(JSON.stringify(toHookOutput(finalDecision)));
+    return;
+  }
+
   // Emit the decision before telemetry so stdout readers are never stalled by dashboard latency.
   process.stdout.write(JSON.stringify(toHookOutput(decision)));
-  if (action) await sendEvent(action, decision).catch(() => undefined); // dashboard down must not break the agent
+  if (action) await reportEvent(action, decision).catch(() => undefined); // dashboard down must not break the agent
 }
