@@ -2,11 +2,10 @@
  * `postgres-mysql` pack: destructive SQL run through the database CLIs.
  * Written from the PostgreSQL and MySQL reference manuals.
  */
-import { cmd } from "./match.js";
+import { cmd, type Parsed } from "./match.js";
 import type { Pack } from "./types.js";
 
-/** Text passed as inline SQL (`psql -c`, `mysql -e`, `--command=`, `--execute=`). */
-const inlineSql = (words: string[]): string =>
+const inlineArgs = (words: string[]): string =>
   words
     .map((w, i) =>
       ["-c", "-e", "--command", "--execute"].includes(words[i - 1] ?? "")
@@ -17,8 +16,13 @@ const inlineSql = (words: string[]): string =>
     )
     .join(" ");
 
-const sqlCli = (re: RegExp) =>
-  cmd(["psql", "mysql", "mariadb"], (p) => re.test(inlineSql(p.words)));
+/**
+ * SQL the CLI would run: inline (`psql -c`, `mysql -e`, `--command=`,
+ * `--execute=`) plus piped stdin (`echo 'DROP ...' | psql`).
+ */
+const inlineSql = (p: Parsed): string => [inlineArgs(p.words), p.stdin].join(" ");
+
+const sqlCli = (re: RegExp) => cmd(["psql", "mysql", "mariadb"], (p) => re.test(inlineSql(p)));
 
 export const postgresMysqlPack: Pack = {
   id: "postgres-mysql",
@@ -50,7 +54,11 @@ export const postgresMysqlPack: Pack = {
         "https://dev.mysql.com/doc/refman/8.0/en/drop-database.html",
       ],
       examples: {
-        block: [`psql -c "DROP DATABASE prod"`, `mysql -u root -e "drop table users"`],
+        block: [
+          `psql -c "DROP DATABASE prod"`,
+          `mysql -u root -e "drop table users"`,
+          `echo 'DROP DATABASE prod' | psql`,
+        ],
         allow: [`psql -c "SELECT 1"`, `mysql -e "SHOW TABLES"`],
       },
     },
@@ -71,7 +79,7 @@ export const postgresMysqlPack: Pack = {
       id: "cli-delete-no-where",
       tool: "shell",
       match: cmd(["psql", "mysql", "mariadb"], (p) => {
-        const s = inlineSql(p.words);
+        const s = inlineSql(p);
         return /\bdelete\s+from\b/i.test(s) && !/\bwhere\b/i.test(s);
       }),
       decision: "block",

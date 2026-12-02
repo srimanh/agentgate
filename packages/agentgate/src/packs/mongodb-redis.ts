@@ -2,22 +2,41 @@
  * `mongodb-redis` pack: data-wiping commands in the MongoDB and Redis CLIs.
  * Written from the MongoDB manual and redis.io command docs.
  */
-import { cmd } from "./match.js";
+import { cmd, type Parsed } from "./match.js";
 import type { Pack } from "./types.js";
 
-/** Script given to mongosh/mongo with `--eval`. */
-const mongoEval = (words: string[]): string =>
-  words
-    .map((w, i) => (words[i - 1] === "--eval" ? w : w.startsWith("--eval=") ? w.slice(7) : ""))
-    .join(" ");
+/**
+ * JavaScript mongosh would run: `--eval`/`-e` scripts plus piped stdin.
+ * Bracket access is folded to dot form (`db["dropDatabase"]()` ->
+ * `db.dropDatabase()`) so one regex covers both spellings.
+ */
+export const mongoScript = (p: Parsed): string =>
+  [
+    ...p.words.map((w, i) =>
+      ["--eval", "-e"].includes(p.words[i - 1] ?? "")
+        ? w
+        : w.startsWith("--eval=")
+          ? w.slice(7)
+          : "",
+    ),
+    p.stdin,
+  ]
+    .join(" ")
+    .replace(/\[\s*["'`](\w+)["'`]\s*\]/g, ".$1");
 
-const mongo = (re: RegExp) => cmd(["mongosh", "mongo"], (p) => re.test(mongoEval(p.words)));
+const mongo = (re: RegExp) => cmd(["mongosh", "mongo"], (p) => re.test(mongoScript(p)));
 
-/** Redis command word (case-insensitive) anywhere after the options. */
+/**
+ * Redis command words redis-cli would send: the first non-option argument
+ * (later words are keys/values, so `GET flushall` is safe), plus the first word
+ * of every piped stdin line.
+ */
+const redisCommands = (p: Parsed): string[] => [
+  (p.sub ?? "").toUpperCase(),
+  ...p.stdin.split(/[\n;]/).map((l) => (l.trim().split(/\s+/)[0] ?? "").toUpperCase()),
+];
 const redis = (...names: string[]) =>
-  cmd(["redis-cli"], (p) =>
-    [p.sub, ...p.args].some((w) => names.includes((w ?? "").toUpperCase())),
-  );
+  cmd(["redis-cli"], (p) => redisCommands(p).some((w) => names.includes(w)));
 
 export const mongodbRedisPack: Pack = {
   id: "mongodb-redis",
@@ -26,7 +45,7 @@ export const mongodbRedisPack: Pack = {
     {
       id: "mongo-drop-database",
       tool: "shell",
-      match: mongo(/\.dropDatabase\s*\(/),
+      match: mongo(/\.dropDatabase\s*\(|\bdropDatabase\s*:/),
       decision: "block",
       risk: "high",
       reason: "dropDatabase() deletes the whole database",
@@ -35,6 +54,9 @@ export const mongodbRedisPack: Pack = {
         block: [
           `mongosh prod --eval "db.dropDatabase()"`,
           `mongo --eval="db.getSiblingDB('x').dropDatabase()"`,
+          `mongosh -e 'db["dropDatabase"]()'`,
+          `mongosh --eval 'db.runCommand({dropDatabase: 1})'`,
+          `echo 'db.dropDatabase()' | mongosh`,
         ],
         allow: [`mongosh --eval "db.stats()"`, `mongosh --eval "show dbs"`],
       },
@@ -42,7 +64,9 @@ export const mongodbRedisPack: Pack = {
     {
       id: "mongo-drop-or-wipe-collection",
       tool: "shell",
-      match: mongo(/\.drop\s*\(|\.deleteMany\s*\(\s*\{\s*\}\s*\)|\.remove\s*\(\s*\{\s*\}\s*\)/),
+      match: mongo(
+        /\.drop\s*\(|\bdrop\s*:\s*["'`]|\.deleteMany\s*\(\s*\{\s*\}\s*\)|\.remove\s*\(\s*\{\s*\}\s*\)/,
+      ),
       decision: "block",
       risk: "high",
       reason: "Drops a collection or deletes every document in it",
@@ -67,8 +91,12 @@ export const mongodbRedisPack: Pack = {
       reason: "FLUSHALL/FLUSHDB deletes every key",
       references: ["https://redis.io/docs/latest/commands/flushall/"],
       examples: {
-        block: ["redis-cli FLUSHALL", "redis-cli -h cache -n 2 flushdb"],
-        allow: ["redis-cli GET key", "redis-cli DBSIZE"],
+        block: [
+          "redis-cli FLUSHALL",
+          "redis-cli -h cache -n 2 flushdb",
+          "echo FLUSHALL | redis-cli",
+        ],
+        allow: ["redis-cli GET key", "redis-cli DBSIZE", "redis-cli GET flushall"],
       },
     },
     {
