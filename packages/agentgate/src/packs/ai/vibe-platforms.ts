@@ -5,7 +5,20 @@
  * Written from each vendor's public CLI reference.
  */
 import type { Pack } from "../types.js";
-import { cmd, hasPath, raw, sh, sub } from "./helpers.js";
+import type { MatchContext } from "../types.js";
+import { type AiParsed, cmd, sh, sqlCode, sub, sub2 } from "./helpers.js";
+
+/** `<resource> <verb>` where both accept the CLI's documented aliases. */
+const resVerb =
+  (resources: readonly string[], verbs: readonly string[]) =>
+  (p: AiParsed): boolean =>
+    resources.includes(sub(p) ?? "") && verbs.includes(sub2(p) ?? "");
+
+const DELETE = ["delete", "rm", "remove"];
+
+/** RLS turned off (or no longer forced) in SQL code, not in comments or string literals. */
+const RLS_OFF = /\b(disable|no\s+force)\s+row\s+level\s+security\b/i;
+const rlsOff = ({ action }: MatchContext): boolean => RLS_OFF.test(sqlCode(action.input));
 
 export const vibePlatformsPack: Pack = {
   id: "vibe-platforms",
@@ -57,7 +70,7 @@ export const vibePlatformsPack: Pack = {
     {
       id: "rls-disable",
       tool: "sql",
-      match: raw(/\bdisable\s+row\s+level\s+security\b/i),
+      match: rlsOff,
       decision: "block",
       risk: "high",
       reason: "Disabling row level security exposes the table to every API key (anon included)",
@@ -66,16 +79,23 @@ export const vibePlatformsPack: Pack = {
       examples: {
         block: [
           "ALTER TABLE profiles DISABLE ROW LEVEL SECURITY",
-          "alter table public.orders disable row level security;",
+          "alter table public.orders disable/**/row level security;",
         ],
-        allow: ["ALTER TABLE profiles ENABLE ROW LEVEL SECURITY", "SELECT * FROM disable_log"],
+        allow: [
+          "ALTER TABLE profiles ENABLE ROW LEVEL SECURITY",
+          "SELECT 'disable row level security' FROM disable_log",
+        ],
       },
     },
     {
       id: "neon-delete",
       tool: "shell",
-      match: sh("neonctl", (p) =>
-        ["projects", "branches", "databases"].some((r) => hasPath(p, [r, "delete"])),
+      match: sh(
+        "neonctl",
+        resVerb(
+          ["projects", "project", "branches", "branch", "databases", "database", "db"],
+          DELETE,
+        ),
       ),
       decision: "block",
       risk: "high",
@@ -85,16 +105,14 @@ export const vibePlatformsPack: Pack = {
         "https://neon.tech/docs/reference/cli-branches",
       ],
       examples: {
-        block: ["neonctl projects delete p-1", "neonctl branches delete main --project-id p"],
+        block: ["neonctl projects delete p-1", "neon branch rm main --project-id p"],
         allow: ["neonctl branches list", "neonctl branches create --name dev"],
       },
     },
     {
       id: "planetscale-delete",
       tool: "shell",
-      match: sh("pscale", (p) =>
-        ["database", "branch", "backup"].some((r) => hasPath(p, [r, "delete"])),
-      ),
+      match: sh("pscale", resVerb(["database", "db", "branch", "backup"], DELETE)),
       decision: "block",
       risk: "high",
       reason: "Deleting a PlanetScale database, branch or backup is irreversible",
@@ -103,7 +121,7 @@ export const vibePlatformsPack: Pack = {
         "https://planetscale.com/docs/reference/branch",
       ],
       examples: {
-        block: ["pscale database delete shop --force", "pscale branch delete shop main"],
+        block: ["pscale db delete shop --force", "pscale branch delete shop main"],
         allow: ["pscale branch list shop", "pscale database create shop"],
       },
     },
@@ -121,18 +139,36 @@ export const vibePlatformsPack: Pack = {
       },
     },
     {
+      id: "railway-delete",
+      tool: "shell",
+      match: sh(
+        "railway",
+        (p) => sub(p) === "delete" || resVerb(["service", "environment", "volume"], DELETE)(p),
+      ),
+      decision: "block",
+      risk: "high",
+      reason: "railway delete removes a whole project, service, environment or volume",
+      references: ["https://docs.railway.com/reference/cli-api"],
+      examples: {
+        block: ["railway delete -y", "railway --service api service delete"],
+        allow: ["railway up", "railway service status"],
+      },
+    },
+    {
       id: "vercel-remove",
       tool: "shell",
       match: sh(
         "vercel",
-        (p) => ["remove", "rm"].includes(sub(p) ?? "") || hasPath(p, ["project", "rm"]),
+        (p) =>
+          ["remove", "rm"].includes(sub(p) ?? "") ||
+          resVerb(["project", "projects"], ["rm", "remove"])(p),
       ),
       decision: "block",
       risk: "high",
       reason: "vercel remove deletes deployments or whole projects",
       references: ["https://vercel.com/docs/cli/remove", "https://vercel.com/docs/cli/project"],
       examples: {
-        block: ["vercel remove my-app --yes", "vercel project rm my-app"],
+        block: ["vercel --token x remove my-app --yes", "vercel projects remove my-app"],
         allow: ["vercel ls", "vercel deploy"],
       },
     },
@@ -154,7 +190,9 @@ export const vibePlatformsPack: Pack = {
       tool: "shell",
       match: sh("firebase", (p) =>
         p.words.some((w) =>
-          /^(firestore:delete|database:remove|hosting:disable|functions:delete)$/i.test(w),
+          /^(firestore:delete|firestore:databases:delete|database:remove|database:instances:delete|hosting:disable|functions:delete|projects:delete)$/i.test(
+            w,
+          ),
         ),
       ),
       decision: "block",
@@ -162,7 +200,11 @@ export const vibePlatformsPack: Pack = {
       reason: "Firebase delete/remove commands wipe Firestore, Realtime DB data or live services",
       references: ["https://firebase.google.com/docs/cli"],
       examples: {
-        block: ["firebase firestore:delete --all-collections", "firebase database:remove /users"],
+        block: [
+          "npx firebase-tools firestore:delete --all-collections",
+          "firebase database:remove /users",
+          "firebase firestore:databases:delete db",
+        ],
         allow: ["firebase deploy --only hosting", "firebase firestore:indexes"],
       },
     },
