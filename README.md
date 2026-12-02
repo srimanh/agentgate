@@ -43,12 +43,27 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 ## Quick start
 
 ```bash
-npx agentgate init          # writes agentgate.yaml + Claude Code hook
+# Once published to npm, or after installing the local tarball (npm install ./agentgate-0.1.0.tgz)
+npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
 npx agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
 Commit `agentgate.yaml` and `.claude/settings.json`. Everyone who pulls the repo is protected.
+
+### Verify the hook locally (no Claude Code account required)
+
+Test the installed `PreToolUse` hook with simulated JSON payloads on `stdin`:
+
+```bash
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | npx --no-install agentgate hook
+# {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"AgentGate [default]: No rule matched"}}
+
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | npx --no-install agentgate hook
+# {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentGate [shell.rm-rf]: \"rm -rf\" is blocked"}}
+```
+
+If `.claude/settings.json` contains malformed JSON or invalid `hooks` structure, `agentgate init` exits non-zero without modifying files—fix `.claude/settings.json` and re-run `init`.
 
 ## What it catches
 
