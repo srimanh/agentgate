@@ -135,7 +135,11 @@ export default function Home() {
         <Evidence />
         <WhyItHappens />
 
-        <section aria-labelledby="how" className="border-t-2 border-text">
+        <section
+          aria-labelledby="how"
+          data-chapter="night"
+          className="ag-night border-t-2 border-text"
+        >
           <HowItWorks />
         </section>
 
@@ -155,6 +159,7 @@ export default function Home() {
               {[
                 { label: "Product", href: "#product" },
                 { label: "Case files", href: "#case-file" },
+                { label: "Playground", href: "#playground" },
                 { label: "Slack approvals", href: "#slack" },
                 { label: "Install", href: "#install" },
                 { label: "Dashboard", href: "/dashboard" },

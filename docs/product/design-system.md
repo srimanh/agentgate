@@ -106,3 +106,11 @@ Chapters: Boot → Hero (night) → Case file 01 Replit (paper, timeline) → Ev
 ### Scroll FX (`ScrollFx.tsx`, no extra JS libs)
 
 Mark elements with `data-fx="rise|stamp|develop|stagger|seq"`. After idle, elements **below the fold** get `.fx-arm` (hidden) and `.fx-on` when they intersect. Server HTML is always the final state; reduced motion never arms. `data-progress` writes `--p` (0–1) for scroll-drawn lines (`.ag-spine`); `data-scrub="N"` counts up while scrolling and never rewinds.
+
+## Playground and proof (v3)
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| `PlaygroundLazy` / `Playground` | 06 | Real engine + default policy (`agentgate/src/browser`) in a lazy chunk, fetched when the section is within 400px of view. `PlaygroundSkeleton` (server-rendered, same footprint) avoids CLS. `node:module` is shimmed in the client bundle to the PostgreSQL-only `node-sql-parser` build (`next.config.mjs`). No network calls. |
+| `IncidentWall` | 07 | Data in `lib/proof.ts`; each card links its source and the rule that stops it. |
+| `BypassLog`, `ComparisonTable` | 08, 09 | Neutral colours only; comparison notes keep "partial" cells honest. |

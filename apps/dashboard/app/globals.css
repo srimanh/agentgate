@@ -232,24 +232,24 @@ body {
    then .fx-on when they enter. Reduced motion / no JS: never armed. */
 .fx-arm[data-fx="rise"]:not(.fx-on) {
   opacity: 0;
-  transform: translateY(28px);
+  transform: translateY(18px);
 }
 [data-fx="rise"] {
   transition:
-    opacity 0.7s ease,
-    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+    opacity 0.4s ease,
+    transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
   transition-delay: var(--d, 0ms);
 }
 .fx-arm[data-fx="stamp"]:not(.fx-on) {
   opacity: 0;
 }
 .fx-on[data-fx="stamp"] {
-  animation: ag-slam 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25) var(--d, 0ms) both;
+  animation: ag-slam 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.25) var(--d, 0ms) both;
 }
 @keyframes ag-slam {
   0% {
     opacity: 0;
-    transform: scale(2.4) rotate(-14deg);
+    transform: scale(2.2) rotate(-14deg);
   }
   70% {
     opacity: 1;
@@ -260,71 +260,100 @@ body {
     transform: scale(1) rotate(-6deg);
   }
 }
-/* halftone "develop": dots resolve from a coarse blur */
+/* halftone "develop": a dot screen over the image; the dots grow until they merge
+   and the picture is fully exposed (like a print resolving). --r is animatable. */
+@property --r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 7px;
+}
+[data-fx="develop"] {
+  position: relative;
+}
+[data-fx="develop"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --r: 7px;
+  background: radial-gradient(circle, transparent var(--r), #1a0509 calc(var(--r) + 0.6px)) 0 0 /
+    10px 10px;
+  transition: --r 0.5s cubic-bezier(0.3, 0.6, 0.3, 1);
+}
+.fx-arm[data-fx="develop"]:not(.fx-on)::after {
+  --r: 0.6px;
+}
 [data-fx="develop"] img {
-  transition:
-    filter 1.2s ease,
-    transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .fx-arm[data-fx="develop"]:not(.fx-on) img {
-  filter: blur(8px) contrast(2.2) saturate(0.2);
-  transform: scale(1.08);
+  transform: scale(1.04);
 }
 [data-fx="stagger"] > * {
   transition:
-    opacity 0.6s ease,
-    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+    opacity 0.35s ease,
+    transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .fx-arm[data-fx="stagger"]:not(.fx-on) > * {
   opacity: 0;
-  transform: translateY(24px);
+  transform: translateY(14px);
 }
 .fx-on[data-fx="stagger"] > :nth-child(2) {
-  transition-delay: 0.1s;
+  transition-delay: 40ms;
 }
 .fx-on[data-fx="stagger"] > :nth-child(3) {
-  transition-delay: 0.2s;
+  transition-delay: 80ms;
 }
 .fx-on[data-fx="stagger"] > :nth-child(4) {
-  transition-delay: 0.3s;
+  transition-delay: 120ms;
 }
 .fx-on[data-fx="stagger"] > :nth-child(5) {
-  transition-delay: 0.4s;
+  transition-delay: 160ms;
 }
 .fx-on[data-fx="stagger"] > :nth-child(n + 6) {
-  transition-delay: 0.5s;
+  transition-delay: 200ms;
 }
-/* sequence: children with data-step reveal in order */
-.fx-arm[data-fx="seq"]:not(.fx-on) [data-step] {
-  opacity: 0;
-  transform: translateY(8px);
-}
+/* phone: the whole card is visible; only Approve → green row animates */
 .fx-arm[data-fx="seq"]:not(.fx-on) [data-done] {
   opacity: 0;
+  transform: translateY(6px);
 }
-[data-fx="seq"] [data-step],
 [data-fx="seq"] [data-done] {
   transition:
-    opacity 0.5s ease,
-    transform 0.5s ease;
-}
-.fx-on[data-fx="seq"] [data-step="2"] {
-  transition-delay: 0.6s;
-}
-.fx-on[data-fx="seq"] [data-step="3"] {
-  transition-delay: 1.2s;
-}
-.fx-on[data-fx="seq"] [data-done] {
-  transition-delay: 1.9s;
+    opacity 0.3s ease 0.75s,
+    transform 0.3s ease 0.75s;
 }
 .fx-arm[data-fx="seq"]:not(.fx-on) [data-press] {
   background: transparent;
   color: var(--ag-allow);
 }
-.fx-on[data-fx="seq"] [data-press] {
+[data-fx="seq"] [data-press] {
   transition:
-    background 0.2s ease 1.5s,
-    color 0.2s ease 1.5s;
+    background 0.15s ease 0.45s,
+    color 0.15s ease 0.45s,
+    transform 0.15s ease 0.45s;
+}
+.fx-arm[data-fx="seq"]:not(.fx-on) [data-tap] {
+  opacity: 0;
+}
+[data-tap] {
+  transition: opacity 0.2s ease 0.3s;
+}
+
+/* chapter colour hand-off: JS sets --from (previous chapter colour) and --t (0→1) */
+[data-chapter] {
+  position: relative;
+  isolation: isolate;
+}
+[data-chapter]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(60vh, 100%);
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(var(--from, transparent) 35%, transparent);
+  opacity: calc(1 - var(--t, 1));
 }
 /* timeline spine drawn by scroll (scaleY set from JS via --p) */
 .ag-spine {
@@ -344,4 +373,54 @@ body {
     transform: translateY(6px);
     opacity: 0.4;
   }
+}
+
+/* Dashboard feed (DSH-1): live rows slide in with a verdict-coloured edge. */
+@keyframes ag-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes ag-row-flash {
+  from {
+    background-color: var(--ag-row-tint);
+  }
+}
+.ag-row-in {
+  animation:
+    ag-row-in 0.35s ease-out both,
+    ag-row-flash 1.6s ease-out;
+  box-shadow: inset 2px 0 0 var(--ag-row-edge);
+}
+.ag-row-allow {
+  --ag-row-edge: var(--ag-allow);
+  --ag-row-tint: rgb(0 208 132 / 0.12);
+}
+.ag-row-ask {
+  --ag-row-edge: var(--ag-ask);
+  --ag-row-tint: rgb(255 194 71 / 0.12);
+}
+.ag-row-block {
+  --ag-row-edge: var(--ag-block);
+  --ag-row-tint: rgb(255 59 48 / 0.18);
+}
+@keyframes ag-skeleton {
+  50% {
+    opacity: 0.4;
+  }
+}
+.ag-skeleton {
+  animation: ag-skeleton 1.2s ease-in-out infinite;
+}
+
+/* How-it-works: last 30% of the pin fades the bottom of the frame to paper (hand-off). */
+.ag-how-hand {
+  position: absolute;
+  inset: auto 0 0;
+  height: 14%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(transparent, #f4f1ea);
+  opacity: var(--hand, 0);
 }
