@@ -211,6 +211,7 @@ export async function runHook(): Promise<void> {
   for await (const chunk of process.stdin) raw += String(chunk);
   const { action, decision } = evaluateHook(raw);
   if (!decision) return; // not a guarded tool: no output, Claude Code continues
-  if (action) await sendEvent(action, decision).catch(() => undefined); // dashboard down must not break the agent
+  // Emit the decision before telemetry so stdout readers are never stalled by dashboard latency.
   process.stdout.write(JSON.stringify(toHookOutput(decision)));
+  if (action) await sendEvent(action, decision).catch(() => undefined); // dashboard down must not break the agent
 }
