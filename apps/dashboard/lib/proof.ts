@@ -20,7 +20,7 @@ export const INCIDENTS: Incident[] = [
     source:
       "https://www.businessinsider.com/replit-ceo-apologizes-ai-coding-tool-delete-company-database-2025-7",
     sourceLabel: "Business Insider",
-    stoppedBy: "sql.no-drop · sql.no-delete-without-where · prod.approval",
+    stoppedBy: "sql.no-drop · sql.no-delete-without-where (block)",
     verdict: "block",
   },
   {
@@ -53,10 +53,10 @@ export const INCIDENTS: Incident[] = [
   {
     date: "2026",
     title: "$82,314 Gemini key",
-    what: "A leaked API key ran up $82,314 in 48 hours on a $180/month account.",
+    what: "A stolen API key ran up $82,314 in 48 hours on a $180/month account. AgentGate helps only where an agent is the one leaking the key.",
     source: "https://www.theregister.com/2026/03/03/gemini_api_key_82314_dollar_charge/",
     sourceLabel: "The Register",
-    stoppedBy: "secrets.exfiltration · budget.loop",
+    stoppedBy: "secrets.exfiltration (only if an agent tries to send the key out)",
     verdict: "block",
   },
 ];
@@ -91,7 +91,7 @@ export const BYPASSES: Bypass[] = [
 export type Cell = "yes" | "no" | "partial";
 
 /**
- * Checked against each project's public README / site (Dec 2026). "partial" cells
+ * Checked against each project's public README / site (Nov 2026). "partial" cells
  * carry a note so the table stays honest; correct it via PR if it drifts.
  */
 export const COMPARISON = {
