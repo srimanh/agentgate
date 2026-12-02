@@ -32,6 +32,8 @@ Request:
 }
 ```
 
+`project` in the body is ignored; the server sets it from `AGENTGATE_PROJECT` (same rule as `POST /api/events`).
+
 Behaviour: insert into `events` (decision `ask`), insert into `approvals` (status `pending`, `event_id`), post the Slack message (SLK-1).
 
 Response `201`:

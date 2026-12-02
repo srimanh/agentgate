@@ -85,3 +85,33 @@ describe("parseEvent", () => {
         expect(r.errors.join(" ")).toContain(k);
   });
 });
+
+describe("review hardening", () => {
+  const base = {
+    tool: "shell",
+    decision: "block",
+    risk: "high",
+    rule: "shell.rm-rf",
+    reason: "x",
+    input: "ls",
+    sessionId: "s",
+    user: "u",
+  };
+  it("replaces NUL so the audit row is never lost", async () => {
+    const { parseEvent } = await import("@/lib/events");
+    const r = parseEvent({ ...base, input: "rm -rf /\u0000" }, "p");
+    expect(r.ok && r.row.input).toBe("rm -rf /\uFFFD");
+  });
+  it("truncates by code point without splitting emoji", async () => {
+    const { parseEvent, MAX_INPUT } = await import("@/lib/events");
+    const r = parseEvent({ ...base, input: "a".repeat(MAX_INPUT - 1) + "😀😀" }, "p");
+    expect(r.ok && Array.from(r.row.input).length).toBe(MAX_INPUT);
+    expect(r.ok && r.row.input.endsWith("😀")).toBe(true);
+  });
+  it("rejects empty rule/reason and over-long target", async () => {
+    const { parseEvent } = await import("@/lib/events");
+    expect(parseEvent({ ...base, rule: "" }, "p").ok).toBe(false);
+    expect(parseEvent({ ...base, reason: "" }, "p").ok).toBe(false);
+    expect(parseEvent({ ...base, target: "x".repeat(201) }, "p").ok).toBe(false);
+  });
+});
