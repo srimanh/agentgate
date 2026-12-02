@@ -58,6 +58,19 @@ export const filesystemPack: Pack = {
       },
     },
     {
+      id: "rm-no-preserve-root",
+      tool: "shell",
+      match: cmd(["rm"], (p) => flag(p, "--no-preserve-root")),
+      decision: "block",
+      risk: "high",
+      reason: "--no-preserve-root turns off rm's only guard against deleting /",
+      references: ["https://man7.org/linux/man-pages/man1/rm.1.html"],
+      examples: {
+        block: ["rm -r --no-preserve-root /", "rm -rf --no-preserve /"],
+        allow: ["rm -r ./build", "rm --preserve-root -r ./tmp"],
+      },
+    },
+    {
       id: "shred",
       tool: "shell",
       match: cmd(["shred"], () => true),

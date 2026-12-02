@@ -9,6 +9,7 @@ import { gitPack } from "./git.js";
 import { kubernetesPack } from "./kubernetes.js";
 import { mongodbRedisPack } from "./mongodb-redis.js";
 import { postgresMysqlPack } from "./postgres-mysql.js";
+import { systemPack } from "./system.js";
 import { terraformPulumiPack } from "./terraform-pulumi.js";
 import type { Pack } from "./types.js";
 
@@ -22,4 +23,5 @@ export const INFRA_PACKS: readonly Pack[] = [
   terraformPulumiPack,
   awsPack,
   gcpAzurePack,
+  systemPack,
 ];
