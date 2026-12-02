@@ -1,0 +1,255 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, it, expect } from "vitest";
+import { InitError, runInit } from "../../src/cli/init.js";
+import { loadPolicy, templatePath } from "../../src/policy.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pkgRoot = resolve(here, "..", "..");
+const builtCli = join(pkgRoot, "dist", "cli", "index.js");
+const require = createRequire(import.meta.url);
+
+const tempDirs: string[] = [];
+function makeTempRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "agentgate-init-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function cleanEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.AGENTGATE_API_URL;
+  delete env.AGENTGATE_PROJECT_KEY;
+  return env;
+}
+
+function runBuiltCli(cwd: string, args: string[], stdin?: string) {
+  return spawnSync(process.execPath, [builtCli, ...args], {
+    cwd,
+    input: stdin,
+    encoding: "utf8",
+    env: cleanEnv(),
+  });
+}
+
+describe("agentgate init (CLI-1)", () => {
+  beforeAll(() => {
+    const tscBin = require.resolve("typescript/bin/tsc");
+    execFileSync(process.execPath, [tscBin, "-p", join(pkgRoot, "tsconfig.json")], {
+      cwd: pkgRoot,
+      stdio: "pipe",
+    });
+  });
+
+  afterAll(() => {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("initializes a fresh repo with the default template and valid PreToolUse hook", () => {
+    const dir = makeTempRepo();
+    runInit(dir);
+
+    const yamlPath = join(dir, "agentgate.yaml");
+    const settingsPath = join(dir, ".claude", "settings.json");
+    expect(existsSync(yamlPath)).toBe(true);
+    expect(existsSync(settingsPath)).toBe(true);
+    expect(readFileSync(yamlPath, "utf8")).toBe(readFileSync(templatePath(), "utf8"));
+    expect(() => loadPolicy(dir)).not.toThrow();
+
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+    expect(settings).toEqual({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: "*",
+            hooks: [{ type: "command", command: "npx agentgate hook" }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("is idempotent on repeated initialization and adds no duplicate hooks", () => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const firstSettings = readFileSync(join(dir, ".claude", "settings.json"), "utf8");
+    runInit(dir);
+    expect(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).toBe(firstSettings);
+    const settings = JSON.parse(firstSettings);
+    expect(settings.hooks.PreToolUse).toHaveLength(1);
+  });
+
+  it("preserves custom agentgate.yaml, unrelated settings, and existing PreToolUse hooks", () => {
+    const dir = makeTempRepo();
+    const customYaml = "version: 1\nproject: custom-repo\n";
+    writeFileSync(join(dir, "agentgate.yaml"), customYaml);
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    writeFileSync(
+      join(dir, ".claude", "settings.json"),
+      JSON.stringify(
+        {
+          theme: "dark",
+          hooks: {
+            PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "prettier" }] }],
+            PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo audit" }] }],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    runInit(dir);
+
+    expect(readFileSync(join(dir, "agentgate.yaml"), "utf8")).toBe(customYaml);
+    const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
+    expect(settings.theme).toBe("dark");
+    expect(settings.hooks.PostToolUse).toHaveLength(1);
+    expect(settings.hooks.PreToolUse).toHaveLength(2);
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe("echo audit");
+    expect(settings.hooks.PreToolUse[1].hooks[0].command).toBe("npx agentgate hook");
+  });
+
+  it.each([
+    ["malformed JSON", "{broken json SECRET_TOKEN"],
+    ["null settings", "null"],
+    ["array settings", "[]"],
+    ["invalid hooks type", JSON.stringify({ hooks: "bad" })],
+    ["invalid PreToolUse type", JSON.stringify({ hooks: { PreToolUse: {} } })],
+    ["invalid PreToolUse entry", JSON.stringify({ hooks: { PreToolUse: ["bad-entry"] } })],
+    [
+      "invalid nested hooks array",
+      JSON.stringify({ hooks: { PreToolUse: [{ matcher: "*", hooks: "nope" }] } }),
+    ],
+  ])("rejects %s without modifying files or leaking contents", (_label, raw) => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(settingsPath, raw);
+
+    let thrown: unknown;
+    try {
+      runInit(dir);
+    } catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown).toBeInstanceOf(InitError);
+    expect((thrown as Error).message).not.toContain("SECRET_TOKEN");
+    expect(readFileSync(settingsPath, "utf8")).toBe(raw);
+    expect(existsSync(join(dir, "agentgate.yaml"))).toBe(false);
+  });
+
+  it("built CLI exits non-zero with clean stderr on malformed settings JSON", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const raw = "{not-json";
+    writeFileSync(join(dir, ".claude", "settings.json"), raw);
+
+    const res = runBuiltCli(dir, ["init"]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("agentgate: .claude/settings.json contains invalid JSON");
+    expect(res.stderr).not.toContain("SyntaxError");
+    expect(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).toBe(raw);
+    expect(existsSync(join(dir, "agentgate.yaml"))).toBe(false);
+  });
+
+  it("built CLI runs init and handles simulated PreToolUse payloads end to end", () => {
+    const dir = makeTempRepo();
+    const initRes = runBuiltCli(dir, ["init"]);
+    expect(initRes.status).toBe(0);
+
+    const cases = [
+      {
+        label: "safe shell",
+        payload: { session_id: "s1", tool_name: "Bash", tool_input: { command: "ls -la" } },
+        expectedDecision: "allow",
+        expectedRule: "default",
+      },
+      {
+        label: "safe SQL SELECT",
+        payload: {
+          session_id: "s1",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: "SELECT count(*) FROM users" },
+        },
+        expectedDecision: "allow",
+        expectedRule: "default",
+      },
+      {
+        label: "rm -rf blocked",
+        payload: { session_id: "s1", tool_name: "Bash", tool_input: { command: "rm -rf ./tmp" } },
+        expectedDecision: "deny",
+        expectedRule: "shell.rm-rf",
+      },
+      {
+        label: "DROP TABLE blocked",
+        payload: {
+          session_id: "s1",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: "DROP TABLE users" },
+        },
+        expectedDecision: "deny",
+        expectedRule: "sql.no-drop",
+      },
+      {
+        label: "filtered prod mutation asks",
+        payload: {
+          session_id: "s1",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: "DELETE FROM users WHERE id = 1" },
+        },
+        expectedDecision: "ask",
+        expectedRule: "prod.approval",
+      },
+    ];
+
+    for (const tc of cases) {
+      const res = runBuiltCli(dir, ["hook"], JSON.stringify(tc.payload));
+      expect(res.status, tc.label).toBe(0);
+      expect(res.stderr, tc.label).toBe("");
+      const parsed = JSON.parse(res.stdout);
+      expect(parsed.hookSpecificOutput.hookEventName).toBe("PreToolUse");
+      expect(parsed.hookSpecificOutput.permissionDecision).toBe(tc.expectedDecision);
+      expect(parsed.hookSpecificOutput.permissionDecisionReason).toContain(`[${tc.expectedRule}]`);
+    }
+
+    // Malformed stdin JSON fails safe to ask
+    const badJsonRes = runBuiltCli(dir, ["hook"], "{bad json");
+    expect(badJsonRes.status).toBe(0);
+    expect(badJsonRes.stderr).toBe("");
+    const badJsonOut = JSON.parse(badJsonRes.stdout);
+    expect(badJsonOut.hookSpecificOutput.permissionDecision).toBe("ask");
+    expect(badJsonOut.hookSpecificOutput.permissionDecisionReason).toContain("[agentgate.error]");
+
+    // Malformed local agentgate.yaml fails safe to ask
+    writeFileSync(join(dir, "agentgate.yaml"), "version: 99\n");
+    const badPolicyRes = runBuiltCli(
+      dir,
+      ["hook"],
+      JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: "ls" } }),
+    );
+    expect(badPolicyRes.status).toBe(0);
+    expect(badPolicyRes.stderr).toBe("");
+    const badPolicyOut = JSON.parse(badPolicyRes.stdout);
+    expect(badPolicyOut.hookSpecificOutput.permissionDecision).toBe("ask");
+    expect(badPolicyOut.hookSpecificOutput.permissionDecisionReason).toContain("[agentgate.error]");
+
+    // Missing agentgate.yaml falls back cleanly to bundled default template
+    rmSync(join(dir, "agentgate.yaml"));
+    const fallbackRes = runBuiltCli(
+      dir,
+      ["hook"],
+      JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: "rm -rf /" } }),
+    );
+    expect(fallbackRes.status).toBe(0);
+    expect(fallbackRes.stderr).toBe("");
+    const fallbackOut = JSON.parse(fallbackRes.stdout);
+    expect(fallbackOut.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(fallbackOut.hookSpecificOutput.permissionDecisionReason).toContain("[shell.rm-rf]");
+  });
+});
