@@ -2,12 +2,20 @@
  * `terraform-pulumi` pack: IaC commands that destroy or bypass review of infra.
  * Written from developer.hashicorp.com and pulumi.com CLI docs.
  */
-import { cmd, flag } from "./match.js";
+import { boolFlag, cmd, flag, type Parsed } from "./match.js";
 import type { Pack } from "./types.js";
 
 const TF = ["terraform", "tofu", "terragrunt"];
-const autoApprove = (p: { flags: string[] }): boolean =>
-  p.flags.some((f) => /^--?auto-approve$/.test(f.split("=")[0]));
+const autoApprove = (p: Parsed): boolean => boolFlag(p, "auto-approve");
+
+/**
+ * terragrunt's multi-module destroy forms: `run-all destroy`, legacy
+ * `destroy-all`, and v0.73+ `run --all destroy` (also `run --all -- destroy`).
+ */
+const terragruntDestroy = (p: Parsed): boolean =>
+  p.words[0] === "terragrunt" &&
+  (p.sub === "destroy-all" ||
+    (["run-all", "run"].includes(p.sub ?? "") && p.args.includes("destroy")));
 
 export const terraformPulumiPack: Pack = {
   id: "terraform-pulumi",
@@ -18,15 +26,24 @@ export const terraformPulumiPack: Pack = {
       tool: "shell",
       match: cmd(
         TF,
-        (p) => p.sub === "destroy" || (p.sub === "apply" && flag(p, "-destroy", "--destroy")),
+        (p) =>
+          p.sub === "destroy" ||
+          (p.sub === "apply" && boolFlag(p, "destroy")) ||
+          terragruntDestroy(p),
       ),
       decision: "block",
       risk: "high",
       reason: "terraform destroy deletes every managed resource",
       references: ["https://developer.hashicorp.com/terraform/cli/commands/destroy"],
       examples: {
-        block: ["terraform destroy", "terraform -chdir=prod apply -destroy -auto-approve"],
-        allow: ["terraform plan", "terraform plan -destroy"],
+        block: [
+          "terraform destroy",
+          "terraform -chdir=prod apply -destroy -auto-approve",
+          "terraform apply -destroy=true",
+          "terragrunt run-all destroy",
+          "terragrunt run --all destroy",
+        ],
+        allow: ["terraform plan", "terraform plan -destroy", "terragrunt run-all plan"],
       },
     },
     {
@@ -74,7 +91,7 @@ export const terraformPulumiPack: Pack = {
       reason: "pulumi destroy / stack rm deletes the stack's resources or state",
       references: ["https://www.pulumi.com/docs/iac/cli/commands/pulumi_destroy/"],
       examples: {
-        block: ["pulumi destroy --yes", "pulumi stack rm prod --force"],
+        block: ["pulumi destroy --yes", "pulumi stack rm prod --force", "pulumi -C dir destroy -y"],
         allow: ["pulumi preview", "pulumi stack ls"],
       },
     },

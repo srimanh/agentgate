@@ -2,25 +2,25 @@
  * `docker` pack: prunes and volume removals that lose data.
  * Written from docs.docker.com CLI reference.
  */
-import { someCommand, parseForMatch } from "./parse.js";
 import { cmd, flag, short } from "./match.js";
-import type { MatchContext, Pack } from "./types.js";
+import type { Pack } from "./types.js";
 
 /** `docker <obj> <verb>` or legacy `docker <verb>`; also podman. */
 const docker = (pred: Parameters<typeof cmd>[1]) => cmd(["docker", "podman"], pred);
 const verb = (p: { sub?: string; args: string[] }, obj: string, v: string[]): boolean =>
   p.sub === obj && v.includes(p.args[0] ?? "");
 
-/** `docker compose down -v` and `docker-compose down -v`. */
-const composeDownVolumes = ({ action }: MatchContext): boolean =>
-  someCommand(action.input, (c) => {
-    const name = c.words[0].toLowerCase();
-    const p = parseForMatch(c.words, true);
-    const down =
-      (name === "docker-compose" && p.sub === "down") ||
-      (["docker", "podman"].includes(name) && p.sub === "compose" && p.args.includes("down"));
-    return down && (short(p, "v") || flag(p, "--volumes"));
-  });
+/**
+ * `docker compose down -v` and `docker-compose down -v`. Compose's own globals
+ * (`-f x.yml`, `-p name`) sit between `compose` and `down`, so `down` is looked
+ * up among all positional words rather than at a fixed index.
+ */
+const composeDownVolumes = cmd(["docker-compose", "docker", "podman"], (p) => {
+  const down =
+    (p.words[0] === "docker-compose" && p.sub === "down") ||
+    (p.sub === "compose" && p.args.includes("down"));
+  return down && (short(p, "v") || flag(p, "--volumes"));
+});
 
 export const dockerPack: Pack = {
   id: "docker",
@@ -35,7 +35,11 @@ export const dockerPack: Pack = {
       reason: "docker system prune deletes stopped containers, images, networks and cache",
       references: ["https://docs.docker.com/reference/cli/docker/system/prune/"],
       examples: {
-        block: ["docker system prune -a -f", "docker -H ssh://prod system prune --volumes"],
+        block: [
+          "docker system prune -a -f",
+          "docker -H ssh://prod system prune --volumes",
+          "docker -l debug system prune -af",
+        ],
         allow: ["docker system df", "docker ps"],
       },
     },
@@ -61,7 +65,11 @@ export const dockerPack: Pack = {
       reason: "compose down -v deletes the project's named volumes",
       references: ["https://docs.docker.com/reference/cli/docker/compose/down/"],
       examples: {
-        block: ["docker compose down -v", "docker-compose down --volumes"],
+        block: [
+          "docker compose down -v",
+          "docker-compose down --volumes",
+          "docker-compose -f x.yml down -v",
+        ],
         allow: ["docker compose down", "docker compose ps"],
       },
     },
