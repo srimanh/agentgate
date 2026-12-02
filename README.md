@@ -99,7 +99,7 @@ Copy `.env.example` to `apps/dashboard/.env.local` for the dashboard. Never comm
 
 ## Documentation
 
-Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md).
+Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md). See the [Slack setup guide](docs/project/slack-setup.md) for Slack integration configuration and testing.
 
 ## Deploy
 

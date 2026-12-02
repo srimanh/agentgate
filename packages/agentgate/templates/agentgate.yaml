@@ -2,7 +2,10 @@
 version: 1
 project: my-project
 
-# Targets marked production need human approval for any write.
+# Production = MCP server names from .mcp.json (mcp__<server>__<tool>).
+# Writes, unknown tools and unreadable SQL input on these servers ask a human.
+# Exact, case-insensitive; a name containing "prod" is NOT production unless listed.
+# Bash (psql/mysql/pg_dump) detection is best effort: the name must appear in the command.
 production_targets:
   - prod-db
 
