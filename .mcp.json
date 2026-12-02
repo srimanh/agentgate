@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "prod-db": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres@0.6.2", "${DEMO_DB_MCP_URL}"]
+    }
+  }
+}

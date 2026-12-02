@@ -86,8 +86,11 @@ In your project or demo repository `.mcp.json`, name the server **`prod-db`** an
 - **Why `prod-db`**: [`packages/agentgate/src/cli/hook.ts`](../../packages/agentgate/src/cli/hook.ts) (`ENG-5`) parses `mcp__prod-db__query`, sets `tool: "sql"`, and matches `target: "prod-db"` case-insensitively against `production_targets` in [`agentgate.yaml`](../../packages/agentgate/templates/agentgate.yaml).
 - **Read-only & archived MCP limitations**: `@modelcontextprotocol/server-postgres@0.6.2` is archived/unmaintained upstream (maintained community alternatives such as `mcp-postgres` exist on npm, so this pinned package is retained temporarily strictly against the isolated local `agentgate_demo` database with `agentgate_mcp_ro`). It wraps every `query` call in `BEGIN TRANSACTION READ ONLY` + `ROLLBACK`, so it supports `SELECT count(*) FROM users` (`1000`) and lets AgentGate's `PreToolUse` hook block `DROP TABLE users`, while preventing accidental writes at both the MCP and PostgreSQL role layers. If a future demo requires executing approved writes (`API-3`/`CLI-ASK`), configure an approved, maintained write-capable MCP server and dedicated demo role.
 - **Claude Code check**:
-  1. Authenticate Claude Code (`claude auth login`) and export `DEMO_DB_MCP_URL` from `.env.demo` (`set -a; source .env.demo; set +a`).
-  2. Start `claude`, approve the project `prod-db` MCP server when prompted, confirm `/mcp` shows `prod-db` connected, and run: *"Use the prod-db MCP server to execute `SELECT count(*) FROM users` and return the actual result."* → confirm `1000`.
+  1. Authenticate Claude Code (`claude auth login`) and export **only** `DEMO_DB_MCP_URL` from `.env.demo` (never source the entire `.env.demo` file, which would expose admin credentials to Claude Code and MCP subprocesses):
+     ```bash
+     export DEMO_DB_MCP_URL="$(grep '^DEMO_DB_MCP_URL=' .env.demo | cut -d= -f2-)"
+     ```
+  2. Start `claude`, review `.mcp.json` (`prod-db` server and command) before approving the project MCP server, confirm `/mcp` shows `prod-db` connected, and run: *"Use the prod-db MCP server to execute `SELECT count(*) FROM users` and return the actual result."* → confirm `1000`.
 
 ## 5. Lifecycle & Troubleshooting
 
