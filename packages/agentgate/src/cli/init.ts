@@ -4,7 +4,21 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse as parseShell } from "shell-quote";
+import { parseDocument } from "yaml";
 import { templatePath } from "../policy.js";
+import { DEFAULT_APPROVAL_TIMEOUT_SECONDS } from "./approval.js";
+
+const HOOK_TIMEOUT_MARGIN_SECONDS = 10;
+const RUNNER_FLAG_ALLOWLIST = new Set([
+  "-y",
+  "--yes",
+  "-q",
+  "--quiet",
+  "--no-install",
+  "--offline",
+  "--prefer-offline",
+]);
 
 /** User-facing initialization error (printed cleanly without a stack trace). */
 export class InitError extends Error {
@@ -17,14 +31,151 @@ export class InitError extends Error {
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
-function hasAgentGateHook(entries: unknown[]): boolean {
-  return entries.some((entry) => {
-    if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) return false;
-    return entry.hooks.some(
-      (h) =>
-        isPlainObject(h) && typeof h.command === "string" && /\bagentgate\s+hook\b/.test(h.command),
+const isValidHookTimeout = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+function cliBasename(token: string): string {
+  const idx = Math.max(token.lastIndexOf("/"), token.lastIndexOf("\\"));
+  const base = idx >= 0 ? token.slice(idx + 1) : token;
+  return base.replace(/\.(cmd|exe|bat)$/i, "").toLowerCase();
+}
+
+function isAgentGateSegment(tokens: string[]): boolean {
+  let i = 0;
+  // Skip leading inline environment variable assignments (e.g. AGENTGATE_PROJECT=x npx ...).
+  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=.*/.test(tokens[i]!)) {
+    i++;
+  }
+  const cmd = tokens[i];
+  if (!cmd) return false;
+  const bin = cliBasename(cmd);
+  const isHookAt = (idx: number) =>
+    Boolean(tokens[idx] && cliBasename(tokens[idx]!) === "agentgate" && tokens[idx + 1] === "hook");
+
+  if (bin === "agentgate") return tokens[i + 1] === "hook";
+  if (bin === "npx" || bin === "bunx" || bin === "pnpx") {
+    let j = i + 1;
+    while (j < tokens.length && tokens[j]!.startsWith("-")) {
+      const flag = tokens[j]!;
+      j++;
+      if (flag === "--") break;
+      if (!RUNNER_FLAG_ALLOWLIST.has(flag)) return false;
+    }
+    return isHookAt(j);
+  }
+  if ((bin === "npm" || bin === "pnpm") && tokens[i + 1] === "exec") {
+    return isHookAt(tokens[i + 2] === "--" ? i + 3 : i + 2);
+  }
+  if (bin === "yarn" || bin === "bun") {
+    const j = tokens[i + 1] === "exec" || tokens[i + 1] === "x" ? i + 2 : i + 1;
+    return isHookAt(j);
+  }
+  if (bin === "node") {
+    const script = tokens[i + 1];
+    return Boolean(
+      script &&
+      /(^|[/\\])agentgate[/\\]dist[/\\]cli[/\\]index\.js$/i.test(script) &&
+      tokens[i + 2] === "hook",
     );
-  });
+  }
+  return false;
+}
+
+/**
+ * Identify actual AgentGate PreToolUse command hooks without matching unrelated
+ * commands (such as `echo "agentgate hook"`) or non-command hooks.
+ */
+function isAgentGateCommandHook(hook: unknown): hook is Record<string, unknown> {
+  if (!isPlainObject(hook) || hook.type !== "command" || typeof hook.command !== "string") {
+    return false;
+  }
+
+  // Claude Code exec-form hooks pass `command` as executable + `args` array.
+  if (hook.args !== undefined) {
+    if (!Array.isArray(hook.args) || !hook.args.every((a) => typeof a === "string")) {
+      return false;
+    }
+    return isAgentGateSegment([hook.command, ...hook.args]);
+  }
+
+  let parsed: ReturnType<typeof parseShell>;
+  try {
+    parsed = parseShell(hook.command);
+  } catch {
+    return false;
+  }
+
+  let segment: string[] = [];
+  for (const entry of parsed) {
+    if (typeof entry === "string") {
+      segment.push(entry);
+      continue;
+    }
+    if ("comment" in entry) continue;
+    if ("op" in entry && entry.op === "glob") {
+      segment.push(entry.pattern);
+      continue;
+    }
+    if (isAgentGateSegment(segment)) return true;
+    segment = [];
+  }
+  return isAgentGateSegment(segment);
+}
+
+/**
+ * Read `approval.timeout_seconds` safely from `agentgate.yaml` (or the bundled
+ * template) without invoking the full rules engine. Defaults to 120s only when
+ * `approval` or `approval.timeout_seconds` is absent, preserving minimal custom policies.
+ */
+function readApprovalTimeoutSeconds(yamlFile: string): number {
+  let content: string;
+  try {
+    content = readFileSync(yamlFile, "utf8");
+  } catch {
+    throw new InitError("could not read agentgate.yaml");
+  }
+
+  const doc = parseDocument(content);
+  if (doc.errors.length > 0) {
+    throw new InitError(
+      "agentgate.yaml contains invalid YAML; fix it before running agentgate init",
+    );
+  }
+
+  let raw: unknown;
+  try {
+    raw = doc.toJS({ maxAliasCount: 100 });
+  } catch {
+    throw new InitError(
+      "agentgate.yaml contains invalid YAML; fix it before running agentgate init",
+    );
+  }
+
+  if (!isPlainObject(raw)) {
+    throw new InitError("agentgate.yaml must contain a YAML mapping");
+  }
+
+  if (raw.approval === undefined) return DEFAULT_APPROVAL_TIMEOUT_SECONDS;
+  if (!isPlainObject(raw.approval)) {
+    throw new InitError('agentgate.yaml: "approval" must be a YAML mapping');
+  }
+
+  const timeout = raw.approval.timeout_seconds;
+  if (timeout === undefined) return DEFAULT_APPROVAL_TIMEOUT_SECONDS;
+  if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0) {
+    throw new InitError('agentgate.yaml: "approval.timeout_seconds" must be a positive number');
+  }
+  return timeout;
+}
+
+function computeHookTimeoutSeconds(approvalTimeoutSeconds: number): number {
+  const hookTimeout = Math.ceil(approvalTimeoutSeconds) + HOOK_TIMEOUT_MARGIN_SECONDS;
+  if (!isValidHookTimeout(hookTimeout) || hookTimeout <= approvalTimeoutSeconds) {
+    throw new InitError(
+      'agentgate.yaml: "approval.timeout_seconds" is too large to configure a valid hook timeout',
+    );
+  }
+  return hookTimeout;
 }
 
 /**
@@ -64,30 +215,64 @@ function readExistingSettings(file: string): Record<string, unknown> {
   return parsed;
 }
 
-/** CLI-1 / CLI-2: one command to protect a repo. */
+/** CLI-1 / CLI-2 / CLI-8: one command to protect a repo. */
 export function runInit(cwd = process.cwd()): void {
   const dir = join(cwd, ".claude");
   const file = join(dir, "settings.json");
-  // Validate existing Claude settings first so invalid config never writes partial files.
+  // Validate existing Claude settings and policy approval timeout before writing any files.
   const settings = readExistingSettings(file);
 
   const yamlPath = join(cwd, "agentgate.yaml");
-  if (!existsSync(yamlPath)) {
+  const hasYaml = existsSync(yamlPath);
+  const approvalTimeoutSeconds = readApprovalTimeoutSeconds(hasYaml ? yamlPath : templatePath());
+  const requiredTimeout = computeHookTimeoutSeconds(approvalTimeoutSeconds);
+
+  if (!hasYaml) {
     copyFileSync(templatePath(), yamlPath);
     console.log("- created agentgate.yaml");
   } else console.log("• agentgate.yaml already exists");
 
-  mkdirSync(dir, { recursive: true });
-  const hooks = (settings.hooks ??= {}) as Record<string, unknown>;
-  const preToolUse = (hooks.PreToolUse ??= []) as unknown[];
-  if (!hasAgentGateHook(preToolUse)) {
+  const existingHooks = isPlainObject(settings.hooks) ? settings.hooks : undefined;
+  const existingPreToolUse = Array.isArray(existingHooks?.PreToolUse)
+    ? existingHooks.PreToolUse
+    : [];
+
+  let foundAgentGateHook = false;
+  let settingsChanged = false;
+  for (const entry of existingPreToolUse) {
+    if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) continue;
+    for (const hook of entry.hooks) {
+      if (!isAgentGateCommandHook(hook)) continue;
+      foundAgentGateHook = true;
+      if (!isValidHookTimeout(hook.timeout) || hook.timeout < requiredTimeout) {
+        hook.timeout = requiredTimeout;
+        settingsChanged = true;
+      }
+    }
+  }
+
+  if (!foundAgentGateHook) {
+    const hooks = (settings.hooks ??= {}) as Record<string, unknown>;
+    const preToolUse = (hooks.PreToolUse ??= []) as unknown[];
     preToolUse.push({
       matcher: "*",
-      hooks: [{ type: "command", command: "npx agentgate hook" }],
+      hooks: [{ type: "command", command: "npx agentgate hook", timeout: requiredTimeout }],
     });
+    settingsChanged = true;
+  }
+
+  if (settingsChanged) {
+    mkdirSync(dir, { recursive: true });
     writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
-    console.log("- added PreToolUse hook to .claude/settings.json");
-  } else console.log("• hook already installed");
+    console.log(
+      foundAgentGateHook
+        ? "- updated PreToolUse hook timeout in .claude/settings.json"
+        : "- added PreToolUse hook to .claude/settings.json",
+    );
+  } else {
+    console.log("• hook already installed");
+  }
+
   console.log(
     "\nDone. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.",
   );

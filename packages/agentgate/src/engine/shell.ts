@@ -142,7 +142,7 @@ export function splitCommands(cmd: string): string[][] {
 }
 
 /** For `bash -lc "<s>"` return `<s>`; undefined if this is not an inline-script shell call. */
-function inlineScript(words: string[]): string | undefined {
+export function inlineScript(words: string[]): string | undefined {
   if (!SHELLS.has(words[0])) return undefined;
   const flagIdx = words.findIndex((w, i) => i > 0 && /^-[a-z]*c[a-z]*$/i.test(w));
   if (flagIdx < 0) return undefined;

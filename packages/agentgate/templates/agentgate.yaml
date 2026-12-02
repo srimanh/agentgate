@@ -18,6 +18,9 @@ approval:
   # Seconds configured for an approval request before timing out as denied (used by API/CLI approval flow).
   timeout_seconds: 120
 
+# Rule packs to enable (default: [core]). Unknown ids fail validation. List them: agentgate packs list
+# packs: [core]
+
 # Guardrail rules evaluated in fixed priority: block > ask > allow.
 rules:
   # SQL AST rules (with comment-stripped fallback when SQL fails to parse).

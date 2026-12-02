@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { InitError, runInit } from "./init.js";
 import { runHook } from "./hook.js";
+import { runExplain } from "./explain.js";
 import { decide } from "../engine/index.js";
 import { loadPolicy, PolicyError } from "../policy.js";
 import type { Tool } from "../types.js";
+import { formatPacksList } from "../packs/index.js";
 
 const [cmd, ...args] = process.argv.slice(2);
 
@@ -21,12 +23,22 @@ async function main() {
       console.log(`${d.decision.toUpperCase()}  [${d.rule}]  ${d.reason}`);
       return;
     }
+    case "explain":
+      return runExplain(args);
+    case "packs":
+      if (args[0] !== "list") {
+        console.error("Usage: agentgate packs list");
+        process.exitCode = 1;
+        return;
+      }
+      console.log(formatPacksList());
+      return;
     case "proxy":
       console.error("agentgate proxy: not implemented yet (CLI-4)");
       process.exitCode = 1;
       return;
     default:
-      console.log("Usage: agentgate <init|hook|test|proxy>");
+      console.log("Usage: agentgate <init|hook|test|explain|packs|proxy>");
   }
 }
 main().catch((e) => {
