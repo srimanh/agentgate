@@ -70,26 +70,24 @@ SELECT last_value, is_called FROM users_id_seq; -- Expected: 1000 | t
 
 ## 4. Postgres MCP & Claude Code Integration
 
-In your demo repository's `.mcp.json`, name the server **`prod-db`** and pass the read-only `agentgate_mcp_ro` connection string (never commit real passwords):
+In your project or demo repository `.mcp.json`, name the server **`prod-db`** and use environment-variable substitution (`${DEMO_DB_MCP_URL}`, exported from `.env.demo`) instead of embedding passwords:
 
 ```json
 {
   "mcpServers": {
     "prod-db": {
       "command": "npx",
-      "args": [
-        "-y",
-        "@modelcontextprotocol/server-postgres@0.6.2",
-        "postgresql://agentgate_mcp_ro:<password>@127.0.0.1:5434/agentgate_demo"
-      ]
+      "args": ["-y", "@modelcontextprotocol/server-postgres@0.6.2", "${DEMO_DB_MCP_URL}"]
     }
   }
 }
 ```
 
-- **Why `prod-db`**: [`packages/agentgate/src/cli/hook.ts`](../../packages/agentgate/src/cli/hook.ts) automatically maps `mcp__prod-db__query` to `tool: "sql"` and `target: "prod-db"`, matching `production_targets` in [`agentgate.yaml`](../../packages/agentgate/templates/agentgate.yaml).
-- **Read-only vs write-capable MCP limitations**: `@modelcontextprotocol/server-postgres@0.6.2` is archived/unmaintained upstream (use strictly against this isolated local demo database) and wraps every `query` call in `BEGIN TRANSACTION READ ONLY` + `ROLLBACK`, while `agentgate_mcp_ro` holds `SELECT`-only privileges. It supports read queries (`SELECT count(*) FROM users` → `1000`) and allows AgentGate's `PreToolUse` hook to intercept/block `DROP TABLE users`, while preventing accidental writes at both the MCP and PostgreSQL role layers. If a future demo requires executing approved writes (`API-3`/`CLI-ASK`), configure a maintained write-capable MCP server and dedicated demo role with explicit team approval.
-- **Claude Code check**: In Claude Code with `prod-db` enabled, prompt: *"Query the users table using prod-db and return `SELECT count(*) FROM users`"* and confirm the result is `1000`.
+- **Why `prod-db`**: [`packages/agentgate/src/cli/hook.ts`](../../packages/agentgate/src/cli/hook.ts) (`ENG-5`) parses `mcp__prod-db__query`, sets `tool: "sql"`, and matches `target: "prod-db"` case-insensitively against `production_targets` in [`agentgate.yaml`](../../packages/agentgate/templates/agentgate.yaml).
+- **Read-only & archived MCP limitations**: `@modelcontextprotocol/server-postgres@0.6.2` is archived/unmaintained upstream (maintained community alternatives such as `mcp-postgres` exist on npm, so this pinned package is retained temporarily strictly against the isolated local `agentgate_demo` database with `agentgate_mcp_ro`). It wraps every `query` call in `BEGIN TRANSACTION READ ONLY` + `ROLLBACK`, so it supports `SELECT count(*) FROM users` (`1000`) and lets AgentGate's `PreToolUse` hook block `DROP TABLE users`, while preventing accidental writes at both the MCP and PostgreSQL role layers. If a future demo requires executing approved writes (`API-3`/`CLI-ASK`), configure an approved, maintained write-capable MCP server and dedicated demo role.
+- **Claude Code check**:
+  1. Authenticate Claude Code (`claude auth login`) and export `DEMO_DB_MCP_URL` from `.env.demo` (`set -a; source .env.demo; set +a`).
+  2. Start `claude`, approve the project `prod-db` MCP server when prompted, confirm `/mcp` shows `prod-db` connected, and run: *"Use the prod-db MCP server to execute `SELECT count(*) FROM users` and return the actual result."* → confirm `1000`.
 
 ## 5. Lifecycle & Troubleshooting
 
