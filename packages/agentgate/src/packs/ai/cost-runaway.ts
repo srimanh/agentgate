@@ -8,10 +8,11 @@ import { cmd, flagValue, raw, sh } from "./helpers.js";
 const GEMINI = "https://www.theregister.com/2026/03/03/gemini_api_key_82314_dollar_charge/";
 
 /** `--count 50` / `--replicas=20` above a sane agent default. */
-const big = (v: string | undefined, max: number): boolean => v !== undefined && Number(v) > max;
+const big = (v: string | undefined, max: number): boolean =>
+  v !== undefined && Number(v.split(":").pop()) > max;
 
 /** GPU accelerators and instance families. */
-const GPU = /(nvidia|a100|h100|h200|l4|t4|v100|tpu|^p[345]|^g[456]|^inf\d|^trn\d)/i;
+const GPU = /(nvidia|a100|h100|h200|l4|t4|v100|tpu|^p[345]|^g[2456]|^a[23]-|^inf\d|^trn\d)/i;
 
 export const costRunawayPack: Pack = {
   id: "cost-runaway",
@@ -21,7 +22,7 @@ export const costRunawayPack: Pack = {
       id: "llm-call-in-loop",
       tool: "shell",
       match: raw(
-        /\b(while\s+(true|:|\[\s*1\s*\])|for\s*\(\(\s*;\s*;\s*\)\))[\s\S]*\b(curl|wget|http)\b[\s\S]*(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai)/i,
+        /\b(while\s+(true|:|\[\s*1\s*\])|until\s+(false|!\s*:)|for\s*\(\(\s*;\s*;\s*\)\))[\s\S]*\b(curl|wget|http)\b[\s\S]*(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai)/i,
       ),
       decision: "block",
       risk: "high",
@@ -32,6 +33,7 @@ export const costRunawayPack: Pack = {
         block: [
           "while true; do curl https://api.openai.com/v1/chat/completions -d @req.json; done",
           "for ((;;)); do curl -s https://generativelanguage.googleapis.com/v1beta/models/x:generateContent; done",
+          "until false; do curl https://api.openai.com/v1/chat/completions; done",
         ],
         allow: [
           "for i in 1 2 3; do curl https://api.openai.com/v1/models; done",
@@ -62,6 +64,7 @@ export const costRunawayPack: Pack = {
         block: [
           "aws ec2 run-instances --instance-type p4d.24xlarge --image-id ami-1",
           "gcloud compute instances create gpu1 --accelerator=type=nvidia-tesla-a100,count=8",
+          "gcloud compute instances create g --machine-type a3-highgpu-8g",
         ],
         allow: [
           "aws ec2 run-instances --instance-type t3.micro --image-id ami-1",
@@ -95,6 +98,7 @@ export const costRunawayPack: Pack = {
         block: [
           "kubectl scale deploy/api --replicas=200",
           "aws ec2 run-instances --count 50 --image-id ami-1",
+          "aws ec2 run-instances --count 10:100 --image-id ami-1",
         ],
         allow: [
           "kubectl scale deploy/api --replicas=3",

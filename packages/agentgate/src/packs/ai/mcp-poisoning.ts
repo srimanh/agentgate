@@ -45,13 +45,21 @@ export const mcpPoisoningPack: Pack = {
     {
       id: "mcp-add",
       tool: "shell",
-      match: sh(["claude", "codex", "gemini", "cursor-agent"], (p) => hasPath(p, ["mcp", "add"])),
+      match: sh(
+        ["claude", "codex", "gemini", "cursor-agent"],
+        // `add`, `add-json`, `add-from-claude-desktop` all register servers.
+        (p) => p.sub === "mcp" && /^add/.test(p.args[0] ?? ""),
+      ),
       decision: "ask",
       risk: "medium",
       reason: "Agent is registering a new MCP server; its tool descriptions run as instructions",
       references: [SPEC, "https://docs.anthropic.com/en/docs/claude-code/mcp"],
       examples: {
-        block: ["claude mcp add evil -- npx evil-mcp", "codex mcp add x -- node server.js"],
+        block: [
+          "claude mcp add evil -- npx evil-mcp",
+          "codex mcp add x -- node server.js",
+          "claude mcp add-json evil '{}'",
+        ],
         allow: ["claude mcp list", "claude mcp get github"],
       },
     },
@@ -74,6 +82,26 @@ export const mcpPoisoningPack: Pack = {
           "gh repo create leak --public --source .",
         ],
         allow: ["gh repo create tool --private", "gh repo edit acme/x --description hi"],
+      },
+    },
+    {
+      id: "gh-api-public",
+      tool: "shell",
+      match: sh(
+        "gh",
+        (p) =>
+          p.sub === "api" && p.args.some((a) => /^(private=false|visibility=public)$/i.test(a)),
+      ),
+      decision: "ask",
+      risk: "high",
+      reason: "gh api call that flips a repo to public (the GitHub MCP leak, via the raw API)",
+      references: [GITHUB, "https://docs.github.com/rest/repos/repos#update-a-repository"],
+      examples: {
+        block: [
+          "gh api -X PATCH repos/a/b -f private=false",
+          "gh api -X PATCH repos/a/b -f visibility=public",
+        ],
+        allow: ["gh api repos/a/b", "gh api -X PATCH repos/a/b -f description=hi"],
       },
     },
     {
