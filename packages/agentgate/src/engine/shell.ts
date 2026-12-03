@@ -202,23 +202,66 @@ function xargsProgram(words: string[]): string | undefined {
   return undefined;
 }
 
+const NODE_VALUE_OPTIONS = new Set([
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "--conditions",
+  "-C",
+  "--env-file",
+  "--env-file-if-exists",
+  "--input-type",
+]);
+const NODE_SWITCHES = new Set([
+  "--no-warnings",
+  "--trace-warnings",
+  "--enable-source-maps",
+  "--experimental-strip-types",
+  "--no-experimental-strip-types",
+  "-i",
+  "--interactive",
+]);
+
 /** Inline interpreter code is not parsed; known deletion calls require a reviewer. */
-function inlineDeletion(words: string[]): boolean {
+function inlineInterpreterReason(words: string[]): string | undefined {
   const [name, ...args] = words;
   const python = /^python(?:\d+(?:\.\d+)*)?$/.test(name);
-  if (!python && name !== "node") return false;
+  if (!python && name !== "node") return undefined;
+  const flag = python ? /^-c(.*)$/s : /^(?:-e|-p|--eval|--print)(?:=(.*))?$/s;
+  const unclear = `Could not classify inline ${name} invocation`;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--" || !arg.startsWith("-")) break;
-    const flag = python ? /^-c(.*)$/s : /^(?:-e|-p|--eval|--print)(?:=(.*))?$/s;
+    if (arg === "--" || arg === "-" || !arg.startsWith("-")) break;
     const match = arg.match(flag);
-    if (!match) continue;
-    const code = match[1] || args[i + 1] || "";
-    return python
-      ? /\b(?:remove|unlink|rmdir|removedirs|rmtree)\s*\(/.test(code)
-      : /\b(?:rm|unlink|rmdir)(?:Sync)?\s*\(/.test(code);
+    if (match) {
+      const code = match[1] || args[i + 1];
+      if (code === undefined) return unclear;
+      const deletion = python
+        ? /\b(?:remove|unlink|rmdir|removedirs|rmtree)\s*\(/.test(code)
+        : /\b(?:rm|unlink|rmdir)(?:Sync)?\s*\(/.test(code);
+      return deletion ? `Inline ${name} code may delete files` : undefined;
+    }
+    if (python) {
+      if (arg === "-W" || arg === "-X") i++;
+      else if (arg === "-m") break;
+      else if (
+        !/^(?:-[bBdEiIOPqRsSuvx]+|-[WX].+)$/.test(arg) &&
+        args.slice(i + 1).some((a) => flag.test(a))
+      )
+        return unclear;
+      continue;
+    }
+    const option = arg.split("=", 1)[0];
+    if (NODE_VALUE_OPTIONS.has(option)) {
+      if (arg === option) i++;
+    } else if (!NODE_SWITCHES.has(arg) && !args.slice(i + 1).every((a) => !flag.test(a))) {
+      // Unknown arity: a following operand may be an option value, not a script.
+      return unclear;
+    }
   }
-  return false;
+  return undefined;
 }
 
 /** Why this command runs code we cannot inspect, or undefined if it does not. */
@@ -227,7 +270,8 @@ function opaqueReason(c: SimpleCommand): string | undefined {
   if (c.dynamicExecutable) return "Executable depends on a shell variable";
   if (name === "xargs" && normalize(xargsProgram(c.words) ?? "") === "rm")
     return '"xargs rm" deletes paths supplied at runtime';
-  if (inlineDeletion(c.words)) return `Inline ${name} code may delete files`;
+  const interpreter = inlineInterpreterReason(c.words);
+  if (interpreter) return interpreter;
   if (c.unknownWrapper) return `"${c.unknownWrapper}" has options we do not understand`;
   if (name === "eval") return `"eval" runs code we cannot inspect`;
   const reader = SHELLS.has(name) || SOURCERS.has(name);

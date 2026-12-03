@@ -37,6 +37,8 @@ describe("Compound shell commands and alternate flags (#52)", () => {
   it.each([
     `python -c 'import os; os.remove("./fixture")'`,
     `node -e 'require("node:fs").rmSync("./fixture")'`,
+    `node --require fixture-preload -e 'fs.rmSync("./fixture")'`,
+    `node --some-unknown-option fixture-preload -e 'console.log(1)'`,
     "xargs -n1 rm",
     '"$TASK" ./fixture',
   ])("asks for approval on %s", (input) => {
@@ -55,6 +57,8 @@ describe("Compound shell commands and alternate flags (#52)", () => {
     "rm -- -rf",
     "printf '%s' \"$TASK\"",
     "xargs -n1 printf",
+    `node --require fixture-preload -e 'console.log(1)'`,
+    `node script.js -e 'argument, not interpreter code'`,
   ])("allows everyday command %s", (input) => {
     expect(run(action("shell", input)).decision).toBe("allow");
   });
