@@ -15,7 +15,7 @@ async function main() {
     case "init":
       return runInit();
     case "hook":
-      return runHook();
+      return runHook(undefined, undefined, args[0] === "--launcher-v1");
     case "observe":
       return runObserve();
     case "test": {

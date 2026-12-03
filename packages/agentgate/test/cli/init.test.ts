@@ -1,10 +1,18 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, it, expect } from "vitest";
+import { afterAll, beforeAll, describe, it, expect, vi } from "vitest";
 import { InitError, runInit } from "../../src/cli/init.js";
 import { loadPolicy, templatePath } from "../../src/policy.js";
 
@@ -46,10 +54,32 @@ function runBuiltCli(cwd: string, args: string[], stdin?: string) {
   });
 }
 
-const projectCommand = (mode: "hook" | "observe") =>
-  expect.stringContaining(`exec ./node_modules/.bin/agentgate ${mode}`);
+type HookEvent = "PostToolUse" | "PreToolUse";
 
-const installedHookCommand = (mode: "hook" | "observe") =>
+function configuredCommand(repo: string, event: HookEvent): string {
+  const { hooks } = JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8"));
+  return hooks[event][0].hooks[0].command;
+}
+
+function runConfiguredHook(repo: string, event: HookEvent, cwd: string, stdin: string, env = {}) {
+  return spawnSync("/bin/sh", ["-c", configuredCommand(repo, event)], {
+    cwd,
+    input: stdin,
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { ...cleanEnv(), PATH: dirname(process.execPath), CLAUDE_PROJECT_DIR: repo, ...env },
+  });
+}
+
+const projectCommand = (mode: "hook" | "observe") =>
+  expect.stringContaining(
+    mode === "hook" ? 'exec "$agentgate_cli" hook' : "exec ./node_modules/.bin/agentgate observe",
+  );
+
+// Exact wrappers emitted by 0e39b34 and 222ae6c, respectively.
+const legacyLocalCommand = (mode: "hook" | "observe") =>
+  `if [ -x "\${CLAUDE_PROJECT_DIR:-.}/node_modules/.bin/agentgate" ]; then exec "\${CLAUDE_PROJECT_DIR:-.}/node_modules/.bin/agentgate" ${mode}; else exec agentgate ${mode}; fi`;
+const legacyRootedCommand = (mode: "hook" | "observe") =>
   `cd "\${CLAUDE_PROJECT_DIR:-.}" || exit 2; if [ -x ./node_modules/.bin/agentgate ]; then exec ./node_modules/.bin/agentgate ${mode}; elif command -v agentgate >/dev/null 2>&1; then exec agentgate ${mode}; else echo 'AgentGate executable missing; reinstall before continuing.' >&2; exit 2; fi`;
 
 describe("agentgate init (CLI-1)", () => {
@@ -111,14 +141,8 @@ describe("agentgate init (CLI-1)", () => {
         '      - "printf project-only"\n      - "rm -rf"',
       ),
     );
-    const { hooks } = JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8"));
-    const runConfigured = (event: "PostToolUse" | "PreToolUse", stdin: string) =>
-      spawnSync("/bin/sh", ["-c", hooks[event][0].hooks[0].command], {
-        cwd: event === "PostToolUse" ? sourceDir : actionDir,
-        input: stdin,
-        encoding: "utf8",
-        env: { ...cleanEnv(), PATH: "/usr/bin:/bin", CLAUDE_PROJECT_DIR: repo },
-      });
+    const runConfigured = (event: HookEvent, stdin: string) =>
+      runConfiguredHook(repo, event, event === "PostToolUse" ? sourceDir : actionDir, stdin);
     const observe = runConfigured(
       "PostToolUse",
       JSON.stringify({
@@ -148,12 +172,70 @@ describe("agentgate init (CLI-1)", () => {
         tool_input: { command: "printf project-only" },
       }),
     );
+    expect(projectBlock.status).toBe(0);
     expect(JSON.parse(projectBlock.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
     expect(risk("observed-session").stdout).toContain("[injection.session-risk]");
     expect(risk("observed-session").stdout).not.toContain("synthetic-private-marker");
     expect(JSON.parse(risk("new-session").stdout).hookSpecificOutput.permissionDecision).toBe(
       "allow",
     );
+    const unguarded = runConfigured("PreToolUse", JSON.stringify({ tool_name: "Read" }));
+    expect(unguarded.status).toBe(0);
+    expect(unguarded.stdout).toBe("");
+    expect(unguarded.stderr).toBe("");
+  });
+
+  it.each([
+    ["missing binary", null, "executable missing"],
+    ["missing interpreter", "#!/__agentgate_test_missing_interpreter__\n", "hook failed"],
+    [
+      "failed exit after output",
+      "#!/bin/sh\nprintf '{\"hookSpecificOutput\":'\nexit 1\n",
+      "hook failed",
+    ],
+    ["terminated subprocess", '#!/bin/sh\nkill -TERM "$$"\n', "hook failed"],
+    ["empty successful result", "#!/bin/sh\nexit 0\n", "invalid output"],
+    ["invalid successful result", "#!/bin/sh\nprintf '{}'\n", "invalid output"],
+  ])("blocks when the generated PreToolUse launcher sees a %s", (_label, script, error) => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const executable = join(dir, "node_modules", ".bin", "agentgate");
+    if (script === null) rmSync(executable);
+    else writeFileSync(executable, script, { mode: 0o755 });
+
+    const res = runConfiguredHook(dir, "PreToolUse", dir, "{}");
+    expect(res.status).toBe(2);
+    expect(res.stdout).toBe("");
+    expect(res.stderr).toContain(error);
+  });
+
+  it("blocks when the generated PreToolUse launcher cannot enter the project directory", () => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const res = runConfiguredHook(dir, "PreToolUse", dir, "{}", {
+      CLAUDE_PROJECT_DIR: join(dir, "missing directory"),
+    });
+    expect(res.status).toBe(2);
+    expect(res.stdout).toBe("");
+    expect(res.stderr).toContain("could not enter the project directory");
+  });
+
+  it("uses the PATH installation when the generated PreToolUse launcher has no local executable", () => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const pathBin = join(dir, "path bin");
+    mkdirSync(pathBin);
+    renameSync(join(dir, "node_modules", ".bin", "agentgate"), join(pathBin, "agentgate"));
+    const res = runConfiguredHook(
+      dir,
+      "PreToolUse",
+      dir,
+      JSON.stringify({ tool_name: "Bash", tool_input: { command: "printf synthetic" } }),
+      { PATH: `${pathBin}:${dirname(process.execPath)}` },
+    );
+    expect(res.status).toBe(0);
+    expect(res.stderr).toBe("");
+    expect(JSON.parse(res.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
   });
 
   it("is idempotent on repeated initialization and adds no duplicate hooks", () => {
@@ -259,11 +341,11 @@ describe("agentgate init (CLI-1)", () => {
     "migrates existing AgentGate hook idempotently (%s)",
     (_label, initialTimeout, expectedTimeout, expectWrite) => {
       const dir = makeTempRepo();
-      mkdirSync(join(dir, ".claude"), { recursive: true });
+      runInit(dir);
       const settingsPath = join(dir, ".claude", "settings.json");
       const hookEntry: Record<string, unknown> = {
         type: "command",
-        command: installedHookCommand("hook"),
+        command: configuredCommand(dir, "PreToolUse"),
         statusMessage: "Checking AgentGate policy",
       };
       if (initialTimeout !== undefined) hookEntry.timeout = initialTimeout;
@@ -275,7 +357,9 @@ describe("agentgate init (CLI-1)", () => {
             PostToolUse: [
               {
                 matcher: "WebFetch|mcp__github__.*",
-                hooks: [{ type: "command", command: installedHookCommand("observe"), timeout: 5 }],
+                hooks: [
+                  { type: "command", command: configuredCommand(dir, "PostToolUse"), timeout: 5 },
+                ],
               },
             ],
           },
@@ -307,6 +391,60 @@ describe("agentgate init (CLI-1)", () => {
       expect(readFileSync(settingsPath, "utf8")).toBe(secondBefore);
     },
   );
+
+  it.each([
+    ["3144e98", "npx agentgate hook", "agentgate observe"],
+    ["0e39b34", legacyLocalCommand("hook"), legacyLocalCommand("observe")],
+    ["222ae6c", legacyRootedCommand("hook"), legacyRootedCommand("observe")],
+  ])("upgrades generated wrappers from %s in place", (_revision, preCommand, postCommand) => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const preCurrent = configuredCommand(dir, "PreToolUse");
+    const postCurrent = configuredCommand(dir, "PostToolUse");
+    const unrelated = { type: "command", command: 'echo "agentgate observe"' };
+    const preEntry = {
+      type: "command",
+      command: preCommand,
+      statusMessage: "Checking policy",
+      timeout: 900,
+    };
+    const postEntry = {
+      type: "command",
+      command: postCommand,
+      statusMessage: "Checking signal",
+      timeout: 15,
+    };
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ matcher: "Bash|Write", hooks: [preEntry] }],
+          PostToolUse: [{ matcher: "WebFetch|mcp__github__.*", hooks: [unrelated, postEntry] }],
+        },
+      }),
+    );
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      runInit(dir);
+      const upgraded = readFileSync(settingsPath, "utf8");
+      expect(JSON.parse(upgraded).hooks).toEqual({
+        PreToolUse: [{ matcher: "Bash|Write", hooks: [{ ...preEntry, command: preCurrent }] }],
+        PostToolUse: [
+          {
+            matcher: "WebFetch|mcp__github__.*",
+            hooks: [unrelated, { ...postEntry, command: postCurrent }],
+          },
+        ],
+      });
+      runInit(dir);
+      expect(readFileSync(settingsPath, "utf8")).toBe(upgraded);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   it("upgrades existing hook on policy increase and preserves larger timeout on decrease", () => {
     const dir = makeTempRepo();
@@ -376,7 +514,14 @@ describe("agentgate init (CLI-1)", () => {
       ),
     );
 
-    runInit(dir);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      runInit(dir);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("project root"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("potentially overlapping"));
+    } finally {
+      warn.mockRestore();
+    }
 
     const parsed = JSON.parse(readFileSync(settingsPath, "utf8"));
     expect(parsed.hooks.PreToolUse).toHaveLength(2);
@@ -389,6 +534,70 @@ describe("agentgate init (CLI-1)", () => {
       { type: "command", command: "agentgate", args: ["hook"], timeout: 130 },
       { type: "command", command: "grep agentgate hook README.md", timeout: 15 },
     ]);
+  });
+
+  it("deduplicates equivalent generated wrappers and retains unrelated commands", () => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const file = join(dir, ".claude", "settings.json");
+    const settings = JSON.parse(readFileSync(file, "utf8"));
+    settings.hooks.PreToolUse.push({
+      matcher: "*",
+      hooks: [
+        { type: "command", command: "npx agentgate hook", timeout: 180 },
+        { type: "command", command: "printf unrelated" },
+      ],
+    });
+    settings.hooks.PostToolUse.push({
+      matcher: "WebFetch|mcp__github__.*",
+      hooks: [{ type: "command", command: "agentgate observe", timeout: 7 }],
+    });
+    writeFileSync(file, JSON.stringify(settings));
+    runInit(dir);
+    const migrated = JSON.parse(readFileSync(file, "utf8"));
+    expect(migrated.hooks.PreToolUse[0].hooks[0].timeout).toBe(180);
+    expect(migrated.hooks.PreToolUse[1].hooks).toEqual([
+      { type: "command", command: "printf unrelated" },
+    ]);
+    expect(migrated.hooks.PostToolUse).toHaveLength(1);
+    expect(migrated.hooks.PostToolUse[0].hooks[0].timeout).toBe(7);
+  });
+
+  it("warns for overlapping custom observers and unrooted custom hooks", () => {
+    const dir = makeTempRepo();
+    runInit(dir);
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+    const rootedHook = 'cd "$CLAUDE_PROJECT_DIR" && exec agentgate hook';
+    settings.hooks.PreToolUse[0].hooks[0].command = rootedHook;
+    settings.hooks.PostToolUse.push({
+      matcher: "WebFetch",
+      hooks: [
+        {
+          type: "command",
+          command: 'cd "${CLAUDE_PROJECT_DIR:-.}" || exit 2; exec agentgate observe',
+        },
+      ],
+    });
+    writeFileSync(settingsPath, JSON.stringify(settings));
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      runInit(dir);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("potentially overlapping"));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("project root"));
+      warn.mockClear();
+      const customObserver = { type: "command", command: "agentgate", args: ["observe"] };
+      settings.hooks.PostToolUse[1].hooks.push(customObserver);
+      const withUnrootedObserver = JSON.stringify(settings);
+      writeFileSync(settingsPath, withUnrootedObserver);
+      runInit(dir);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("project root"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("potentially overlapping"));
+      expect(readFileSync(settingsPath, "utf8")).toBe(withUnrootedObserver);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it.each([

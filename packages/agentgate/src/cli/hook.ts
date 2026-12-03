@@ -239,6 +239,7 @@ const failSafe = (why: string): Decision => ({
 export async function runHook(
   resolveRemoteApproval: typeof resolveApproval = resolveApproval,
   reportEvent: typeof sendEvent = sendEvent,
+  launcherProtocol = false,
 ): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
@@ -247,7 +248,10 @@ export async function runHook(
     loadPolicy,
     sessionFlagged,
   );
-  if (!decision) return; // not a guarded tool: no output, Claude Code continues
+  if (!decision) {
+    if (launcherProtocol) process.stdout.write("AGENTGATE_NO_DECISION_V1");
+    return;
+  }
 
   if (
     action &&
