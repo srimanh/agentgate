@@ -175,49 +175,61 @@ function parsePostResponse(rawText: string): PostApprovalResponse | null {
   };
 }
 
-function parseGetResponse(rawText: string, expectedId: string): GetApprovalResponse | null {
+type ParseGetResult = { ok: true; value: GetApprovalResponse } | { ok: false; reason: string };
+
+function parseGetResponse(rawText: string, expectedId: string): ParseGetResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    return null;
+    return { ok: false, reason: "Approval polling received invalid JSON response" };
   }
-  if (!isPlainObject(parsed)) return null;
-  if (
-    typeof parsed.id !== "string" ||
-    !UUID_RE.test(parsed.id) ||
-    parsed.id.toLowerCase() !== expectedId.toLowerCase()
-  ) {
-    return null;
+  if (!isPlainObject(parsed)) {
+    return { ok: false, reason: "Approval polling received invalid response schema" };
   }
-  if (typeof parsed.status !== "string" || !VALID_STATUSES.has(parsed.status)) return null;
+  if (typeof parsed.id !== "string" || !UUID_RE.test(parsed.id)) {
+    return { ok: false, reason: "Approval polling received invalid response schema" };
+  }
+  if (parsed.id.toLowerCase() !== expectedId.toLowerCase()) {
+    return { ok: false, reason: "Approval polling received mismatched approval ID" };
+  }
+  if (typeof parsed.status !== "string" || !VALID_STATUSES.has(parsed.status)) {
+    return { ok: false, reason: "Approval polling received unsupported approval status" };
+  }
 
   const decidedBy = parsed.decidedBy;
-  if (decidedBy !== null && typeof decidedBy !== "string") return null;
+  if (decidedBy !== null && typeof decidedBy !== "string") {
+    return { ok: false, reason: "Approval polling received invalid response schema" };
+  }
   const decidedAt = parsed.decidedAt;
   if (
     decidedAt !== null &&
     (typeof decidedAt !== "string" || !Number.isFinite(Date.parse(decidedAt)))
   ) {
-    return null;
+    return { ok: false, reason: "Approval polling received invalid response schema" };
   }
   // Pending approvals cannot carry reviewer decision metadata.
   if (parsed.status === "pending" && (decidedBy !== null || decidedAt !== null)) {
-    return null;
+    return { ok: false, reason: "Approval polling received invalid response schema" };
   }
 
   return {
-    id: parsed.id,
-    status: parsed.status as GetApprovalResponse["status"],
-    decidedBy,
-    decidedAt,
+    ok: true,
+    value: {
+      id: parsed.id,
+      status: parsed.status as GetApprovalResponse["status"],
+      decidedBy,
+      decidedAt,
+    },
   };
 }
 
 class RedirectResponseError extends Error {
+  readonly status: number;
   constructor(status: number) {
     super(`unexpected HTTP redirect (${status})`);
     this.name = "RedirectResponseError";
+    this.status = status;
   }
 }
 
@@ -310,7 +322,11 @@ async function fetchBoundedText(
       redirect: "manual",
       signal: controller.signal,
     });
-    if (res.status >= 300 && res.status < 400) {
+    if (
+      res.redirected ||
+      res.type === "opaqueredirect" ||
+      (res.status >= 300 && res.status < 400)
+    ) {
       await res.body?.cancel().catch(() => undefined);
       throw new RedirectResponseError(res.status);
     }
@@ -334,6 +350,13 @@ const defaultStderr = (line: string) => {
 const expiredDecision = (decision: Decision, reason: string): Decision => ({
   decision: "block",
   rule: "approval.expired",
+  reason,
+  risk: decision.risk,
+});
+
+const pollErrorDecision = (decision: Decision, reason: string): Decision => ({
+  decision: "block",
+  rule: "approval.error",
   reason,
   risk: decision.risk,
 });
@@ -488,8 +511,14 @@ export async function resolveApproval(
       const detail =
         e instanceof Error ? sanitizeText(e.message, 120, cfg.config.projectKey) : "network error";
       if (!isTransientPollError(e)) {
-        logErr(`[agentgate] approval polling failed (${detail}); asking locally`);
-        return decision;
+        const denyReason =
+          e instanceof RedirectResponseError
+            ? e.status >= 300
+              ? `Approval polling blocked after unexpected HTTP redirect (${e.status})`
+              : "Approval polling blocked after unexpected HTTP redirect"
+            : `Approval polling failed (${detail})`;
+        logErr(`[agentgate] approval polling failed (${detail}); failing closed`);
+        return pollErrorDecision(decision, denyReason);
       }
       consecutiveFailures += 1;
       nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, null);
@@ -509,15 +538,20 @@ export async function resolveApproval(
         nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, retryAfterMs);
         continue;
       }
-      logErr(`[agentgate] approval polling failed (HTTP ${pollStatus}); asking locally`);
-      return decision;
+      const httpReason =
+        pollStatus === 401 || pollStatus === 403
+          ? `Approval polling unauthorized (HTTP ${pollStatus})`
+          : `Approval polling failed (HTTP ${pollStatus})`;
+      logErr(`[agentgate] approval polling failed (HTTP ${pollStatus}); failing closed`);
+      return pollErrorDecision(decision, httpReason);
     }
 
-    const polled = parseGetResponse(pollText, created.id);
-    if (!polled) {
-      logErr("[agentgate] invalid approval status payload; asking locally");
-      return decision;
+    const parsedGet = parseGetResponse(pollText, created.id);
+    if (!parsedGet.ok) {
+      logErr(`[agentgate] ${parsedGet.reason}; failing closed`);
+      return pollErrorDecision(decision, parsedGet.reason);
     }
+    const polled = parsedGet.value;
     consecutiveFailures = 0;
 
     if (polled.status === "approved") {

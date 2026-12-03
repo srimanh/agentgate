@@ -57,6 +57,7 @@ export const BUILTIN_RULE_IDS = [
   "approval.approved",
   "approval.denied",
   "approval.expired",
+  "approval.error",
 ] as const;
 
 /** Shell rule id for a `rules.shell.block` pattern (same formula as engine/shell.ts). */
