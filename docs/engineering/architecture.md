@@ -33,7 +33,7 @@ Claude Code ──PreToolUse hook──► agentgate CLI ──► engine.decide
 | `POST /api/auth/logout` | `app/api/auth/logout/route.ts` | Clears the dashboard session cookie with matching attributes. |
 
 **Dashboard password gate (`DSH-7`):**
-- `middleware.ts` protects `/dashboard` and `/dashboard/*` only, redirecting unauthenticated requests to `/login?next=...`. `/`, `/login`, `/events/*` (Slack deep-link redirect to `/dashboard/events/:id`), and all `/api/*` routes remain excluded so CLI (`x-agentgate-key`) and Slack (HMAC signature) authentication stay independent.
+- `proxy.ts` protects `/dashboard` and `/dashboard/*` only, redirecting unauthenticated requests to `/login?next=...`. `/`, `/login`, `/events/*` (Slack deep-link redirect to `/dashboard/events/:id`), and all `/api/*` routes remain excluded so CLI (`x-agentgate-key`) and Slack (HMAC signature) authentication stay independent.
 - Deployment requires both `DASHBOARD_PASSWORD` and `DASHBOARD_SESSION_SECRET` (a strong, independently generated secret; never reuse `DASHBOARD_PASSWORD` for signing).
 
 **Approvals caveats & Issue #31 notes:**
