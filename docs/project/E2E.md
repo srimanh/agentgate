@@ -46,11 +46,22 @@ AGENTGATE_PROJECT_KEY=<redacted> bash scripts/e2e-approval.sh --scenario timeout
 
 `--scenario` defaults to `approve` for backward compatibility. Note that `apps/dashboard/.env.local` contains `AGENTGATE_PROJECT_KEY` locally for operator convenience and must never be committed.
 
+## Current Showcase Status (`#88` Partial — Not Closed)
+
+| Scenario / Check | Status | Details |
+| --- | --- | --- |
+| Approve | **LIVE PASS** | `permissionDecision: "allow"` (`approval.approved`), reviewer `abhinivesh.s.s76`, `1` event / `1` approval |
+| Deny | **LIVE PASS** | `permissionDecision: "deny"` (`approval.denied`), reviewer `abhinivesh.s.s76` (`8.91 s`), `1` event / `1` approval |
+| Original 120s timeout attempt | **CLI FAIL / server expiry PASS** | CLI fell back early to `ask` at `95.65 s` on a `>5000 ms` `GET`; server transitioned row to `expired` |
+| Local loopback mock timeout | **PASS (SIMULATED)** | Isolated localhost HTTP mock (`2 s` timeout, non-production) returned `permissionDecision: "deny"` (`approval.expired`) |
+| Final 120s live timeout retest | **PENDING OWNER AUTHORIZATION** | Blocked on [PR #111](https://github.com/srimanh/agentgate/pull/111) merge + explicit authorization from `@srimanh` |
+| Live dashboard UI verification | **PENDING MANUAL LOGIN & CAPTURE** | Protected behind `/login` (`307`); rendered UI & `NEXT_PUBLIC_SUPABASE_URL` post-login state require authorized manual login & screenshot capture |
+
 ## Recorded Live Execution Ledger
 
-All checks below ran against `https://agentgate-killswitch.vercel.app` and were cross-checked via read-only Supabase anon (`RLS`) queries. Zero duplicate events or approvals were created in any run.
+All live checks below ran against `https://agentgate-killswitch.vercel.app` using simulated `PreToolUse` JSON (`scripts/e2e-approval.sh`, zero SQL executed). Zero duplicate events or approvals were created in any run.
 
-### 1. Live Approve Scenario — PASSED
+### 1. Live Approve Scenario — LIVE PASS
 
 - **Execution window**: `2026-12-03T05:33:43Z` → `2026-12-03T05:35:19Z` (`11:03:43–11:05:19 IST`)
 - **Session ID**: `e2e-approval-20261203T053343Z-ffc23c`
@@ -59,10 +70,18 @@ All checks below ran against `https://agentgate-killswitch.vercel.app` and were 
 - **Human action**: `abhinivesh.s.s76` clicked **Approve** in Slack `#agentgate1` (`decided_at: 2026-12-03T05:35:18.376+00:00`, DB `status: "approved"`)
 - **Database duplicate check**: `eventCount = 1`, `approvalCount = 1`
 - **CLI exit code**: `0`
-- **Actual final CLI JSON**:
+- **Dashboard deep link**: `https://agentgate-killswitch.vercel.app/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054`
+- **Recorded terminal log**:
 
-```json
+```text
+[e2e-1] started_at=2026-12-03T05:33:43Z
+[e2e-1] api_url=https://agentgate-killswitch.vercel.app
+[e2e-1] session_id=e2e-approval-20261203T053343Z-ffc23c target=prod-db user=abhinivesh
+[e2e-1] sending piped PreToolUse payload -> click Approve in Slack (#agentgate1) within 120s...
+[e2e-1] completed_at=2026-12-03T05:35:19Z exit_code=0
 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"AgentGate [approval.approved]: Approved by abhinivesh.s.s76"}}
+[e2e-1] PASS: AgentGate [approval.approved]: Approved by abhinivesh.s.s76
+[e2e-1] verify live dashboard & approver at: https://agentgate-killswitch.vercel.app/dashboard
 ```
 
 ### 2. Earlier Live Deny Attempts (Preserved Honestly)
@@ -75,7 +94,7 @@ All checks below ran against `https://agentgate-killswitch.vercel.app` and were 
   - Event ID `69d456df-3a49-4aeb-94dd-d87c28b8edc4` (`2026-12-03T06:37:08.33233+00:00`), Approval ID `948a37b9-e24f-45cb-ba55-ac41859a1474`.
   - A `GET /api/approvals/:id` poll exceeded the `5000 ms` request timeout at `elapsed_s=13.46` (`2026-12-03T06:37:20Z`), falling back locally to `permissionDecision: "ask"` (script exit code `2`). Separately, teammate `srimandgl2004` clicked **Approve** on the shared channel card at `2026-12-03T06:37:33.125+00:00`. `eventCount = 1`, `approvalCount = 1`.
 
-### 3. Live Deny Scenario — PASSED
+### 3. Live Deny Scenario — LIVE PASS
 
 - **Execution window**: `2026-12-03T06:40:52Z` → `2026-12-03T06:41:02Z` (`12:10:52–12:11:02 IST`, `elapsed_ms=8907`, `elapsed_s=8.91`)
 - **Session ID**: `e2e-deny-20261203T064052Z-e66e1c`
@@ -84,13 +103,21 @@ All checks below ran against `https://agentgate-killswitch.vercel.app` and were 
 - **Human action**: `abhinivesh.s.s76` clicked the red **Deny** button in Slack `#agentgate1` (`decided_at: 2026-12-03T06:41:00.617+00:00`, DB `status: "denied"`)
 - **Database duplicate check**: `eventCount = 1`, `approvalCount = 1`
 - **CLI exit code**: `0`
-- **Actual final CLI JSON**:
+- **Dashboard deep link**: `https://agentgate-killswitch.vercel.app/dashboard/events/4f0613d2-f072-463d-8d2b-3e0b7272b0eb`
+- **Recorded terminal log**:
 
-```json
+```text
+[e2e-1] scenario=deny started_at=2026-12-03T06:40:52Z initial_decision=ask initial_rule=prod.approval
+[e2e-1] api_url=https://agentgate-killswitch.vercel.app timeout_seconds=120
+[e2e-1] session_id=e2e-deny-20261203T064052Z-e66e1c target=prod-db user=abhinivesh
+[e2e-1] sending piped PreToolUse payload (no SQL executed) -> click Deny in Slack (#agentgate1) within 120s...
+[e2e-1] completed_at=2026-12-03T06:41:02Z hook_exit_code=0 elapsed_ms=8907 elapsed_s=8.91
 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentGate [approval.denied]: Denied by abhinivesh.s.s76"}}
+[e2e-1] PASS (deny): decision=deny reason=AgentGate [approval.denied]: Denied by abhinivesh.s.s76
+[e2e-1] verify live dashboard at: https://agentgate-killswitch.vercel.app/dashboard
 ```
 
-### 4. Live 120-Second Timeout Scenario — PARTIAL (Server Expiration PASSED, Live CLI Poll Timed Out Early at `95.65 s`)
+### 4. Original Live 120-Second Timeout Attempt — CLI FAIL / Server Expiry PASS
 
 - **Execution window**: `2026-12-03T06:46:06Z` → `2026-12-03T06:47:42Z` (`12:16:06–12:17:42 IST`, `elapsed_ms=95650`, `elapsed_s=95.65`)
 - **Session ID**: `e2e-timeout-20261203T064606Z-10d6f7`
@@ -111,7 +138,14 @@ All checks below ran against `https://agentgate-killswitch.vercel.app` and were 
 ```
 
   Read-only Supabase anon confirmation afterward verified the persisted row transitioned to `status: "expired"`, `decided_by: null`, `decided_at: null`.
-- **Offline loopback verification**: Under isolated local loopback mock (`2 s` timeout, zero `5000 ms` network spikes), `scripts/e2e-approval.sh --scenario timeout` exited `0` with `permissionDecision: "deny"` and `AgentGate [approval.expired]`.
+### 5. Local Mock Timeout — PASS (SIMULATED)
+
+- Under isolated localhost loopback HTTP mocking (non-production, `2 s` timeout, zero `5000 ms` network spikes), `scripts/e2e-approval.sh --scenario timeout` exited `0` with `permissionDecision: "deny"` and `AgentGate [approval.expired]`.
+
+### 6. Final Live 120-Second Timeout Retest — PENDING OWNER AUTHORIZATION
+
+- Polling resilience & fail-closed GET fixes are open in [PR #111](https://github.com/srimanh/agentgate/pull/111) (`fix/approval-polling-resilience`, CI green, awaiting `@srimanh` approval & squash-merge).
+- **Do not run** the replacement live timeout test until PR `#111` merges into `main` and `@srimanh` explicitly authorizes the retest.
 
 ## Resolved & Remaining Blockers
 
@@ -120,27 +154,31 @@ All checks below ran against `https://agentgate-killswitch.vercel.app` and were 
 - During initial `#88` preflight, `defaultNotifyApproval()` in `apps/dashboard/lib/approvals.ts` still threw an unimplemented `SLK-1` stub error (`HTTP 502` when Slack env vars were set).
 - Fixed and merged to `main` via `PR #107` (`ee57beb`, `fix(api): wire Slack approval notification (SLK-1)`), unblocking live `#agentgate1` notifications.
 
-### 2. Production Dashboard Supabase Environment Mismatch — PARTIALLY UPDATED, STILL BLOCKED
+### 2. Production Dashboard Authentication & Supabase Environment Status — PENDING VERIFICATION
 
 - **Initial blocker**: Production API wrote events to Supabase project `twvyvceqphsyrlndpvwv`, while the dashboard previously referenced `exurkojjyjosazzsklyd`, returning `404 · Event not found`.
-- **Current blocker (`2026-12-03T06:51:05Z`)**: After Vercel env updates, inspection of `/_next/static/chunks/785-6dc4757a9b695f8a.js` showed `NEXT_PUBLIC_SUPABASE_ANON_KEY` now holds the `twvyvceqphsyrlndpvwv` publishable key, **but `NEXT_PUBLIC_SUPABASE_URL` was also set to that publishable key value instead of `https://twvyvceqphsyrlndpvwv.supabase.co`**.
-  - `https://agentgate-killswitch.vercel.app/dashboard` remains stuck at `CONNECTING` (`Total actions 0`, `Showing 0 of 0`).
-  - `https://agentgate-killswitch.vercel.app/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054` returns **HTTP `500`** (`Application error: a server-side exception has occurred`) because SSR `eventExists()` throws `Invalid supabaseUrl`.
-  - Direct read-only REST queries against `https://twvyvceqphsyrlndpvwv.supabase.co` using that publishable key return HTTP `200` with Event `30f8d361-a830-4f04-96c6-b38e92285054` and Approval `94cf9756-d95f-450c-8451-75c7638677b0` (`approved` by `abhinivesh.s.s76`).
-  - Diagnostic posted on Issue `#88` (`issuecomment-7369944101`).
+- **Prior unauthenticated observation (`2026-12-03T06:51:05Z`)**: Inspection of the pre-auth static chunk showed `NEXT_PUBLIC_SUPABASE_ANON_KEY` held the `twvyvceqphsyrlndpvwv` publishable key, **while `NEXT_PUBLIC_SUPABASE_URL` also held that publishable key instead of `https://twvyvceqphsyrlndpvwv.supabase.co`**.
+  - `https://agentgate-killswitch.vercel.app/dashboard` stayed at `CONNECTING` (`Total actions 0`, `Showing 0 of 0`).
+  - `https://agentgate-killswitch.vercel.app/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054` returned HTTP `500` (`Invalid supabaseUrl`).
+  - Direct read-only REST queries against `https://twvyvceqphsyrlndpvwv.supabase.co` confirmed HTTP `200` with both `30f8d361-...` (`approved`) and `4f0613d2-...` (`denied`).
+- **Current gated state (`2026-12-03T17:22Z`)**: `PR #106` (`feat(dashboard): add password gate`) is live; unauthenticated requests to `/dashboard`, `/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054`, and `/dashboard/events/4f0613d2-f072-463d-8d2b-3e0b7272b0eb` return `307` redirects to `/login`. Automated browser screenshot capture is blocked without authorized login & Chrome DevTools connection, so whether `NEXT_PUBLIC_SUPABASE_URL` now resolves post-login remains **unverified** until manual login inspection.
 
-## Screenshots
+## Evidence Artifacts & Missing Screenshots
 
-_Pending capture once Vercel Production `NEXT_PUBLIC_SUPABASE_URL` is corrected and operator Slack captures are added under `docs/product/screenshots/`:_
-
-- Live dashboard event feed (`/dashboard`) showing production runs
-- Live dashboard event detail (`/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054`) showing `approved` by `abhinivesh.s.s76`
-- Redacted Slack `#agentgate1` approval card (Approve / Deny buttons)
-- Recorded terminal / log outputs for Approve, Deny, and Timeout runs
+- **Archived test harness**: [scripts/e2e-approval.sh](../../scripts/e2e-approval.sh)
+- **Archived terminal outputs**: Recorded verbatim above for Approve (`task-1271.log`) and Deny (`task-1397.log`).
+- **Pending manual screenshots under `docs/product/screenshots/` (none captured yet; zero fabricated files)**:
+  - `docs/product/screenshots/e2e-approve-terminal.png` — pending manual capture (verbatim terminal output archived above)
+  - `docs/product/screenshots/e2e-approve-slack.png` — pending manual capture from Slack `#agentgate1` (redacted)
+  - `docs/product/screenshots/e2e-deny-terminal.png` — pending manual capture (verbatim terminal output archived above)
+  - `docs/product/screenshots/e2e-deny-slack.png` — pending manual capture from Slack `#agentgate1` (redacted)
+  - `docs/product/screenshots/e2e-dashboard-feed.png` — pending authorized manual login at `https://agentgate-killswitch.vercel.app/dashboard`
+  - `docs/product/screenshots/e2e-dashboard-approver.png` — pending authorized manual login at `https://agentgate-killswitch.vercel.app/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054`
+  - `docs/product/screenshots/e2e-dashboard-denied.png` — pending authorized manual login at `https://agentgate-killswitch.vercel.app/dashboard/events/4f0613d2-f072-463d-8d2b-3e0b7272b0eb`
 
 ## Known Limitations
 
+- `#88` (`E2E-1`) remains **open and incomplete** pending PR `#111` merge, owner-authorized final live 120s timeout retest, authenticated dashboard verification, and genuine visual screenshots.
 - Uses simulated `PreToolUse` JSON piped via `bash scripts/e2e-approval.sh` rather than an interactive Claude Code account; no real SQL query is ever executed.
-- Slack card visual status does not update after Approve/Deny clicks (`#35`, tracked separately by Deva).
-- Per-poll `5000 ms` timeout (`APPROVAL_REQUEST_TIMEOUT_MS`) in `packages/agentgate/src/cli/approval.ts` aborts the polling loop cleanly (`asking locally`) if any single `GET /api/approvals/:id` round-trip exceeds `5 s` during a long wait (observed at `95.65 s` in the live 120s timeout test and `13.46 s` in an earlier deny run).
-- Unreachable or aborted remote polling falls back locally to `ask` in v1 rather than fail-closed deny (`#74`).
+- Slack card visual status does not update after Approve/Deny clicks (`#35`, tracked separately).
+- On current `main`, `feat/88-e2e-approval-test` precedes PR `#111` (`fix/approval-polling-resilience`), so a single `GET /api/approvals/:id` request exceeding `5000 ms` (`APPROVAL_REQUEST_TIMEOUT_MS`) triggers local `ask` fallback; PR `#111` adds continuous transient GET retries until the deadline and fail-closed `approval.error` handling, while configurable mandatory remote-approval policy (`#74`) remains separate.
