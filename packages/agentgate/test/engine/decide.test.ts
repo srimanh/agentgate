@@ -35,9 +35,13 @@ describe("SQL client coverage", () => {
     expect(run(action("shell", 'duckdb -c "SELECT 1"')).decision).toBe("allow");
   });
 
-  it.each(["duckdb fixture.db < fixture.sql", "psql -f fixture.sql", "mysql -e"])(
-    "asks when a SQL client has no inspectable statement: %s",
-    (input) => expect(run(action("shell", input)).decision).toBe("ask"),
+  it.each([
+    "duckdb fixture.db < fixture.sql",
+    "duckdb -cmd 'SELECT 1'",
+    "psql -f fixture.sql",
+    "mysql -e",
+  ])("asks when a SQL client has no inspectable statement: %s", (input) =>
+    expect(run(action("shell", input)).decision).toBe("ask"),
   );
 });
 

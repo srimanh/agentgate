@@ -186,7 +186,11 @@ function decideSql(action: Action, h: HookInput, policy: Policy): Decision {
     };
   return (inputs.length ? inputs : [""])
     .map((input) => decide({ ...action, input }, policy))
-    .reduce((a, b) => (RANK[b.decision] > RANK[a.decision] ? b : a));
+    .reduce((a, b) =>
+      RANK[b.decision] > RANK[a.decision] || (a.decision === "ask" && b.rule === "sql.unparsed")
+        ? b
+        : a,
+    );
 }
 
 /**
@@ -224,6 +228,7 @@ export async function runHook(
     decision.decision === "ask" &&
     decision.rule !== "agentgate.error" &&
     decision.rule !== "sql.unverified" &&
+    decision.rule !== "sql.unparsed" &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.

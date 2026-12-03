@@ -45,6 +45,7 @@ function* shellSql(input: string, depth = 0): Generator<string | null> {
       const word = words[i];
       if (word === "--") break;
       let sql: string | undefined;
+      if (words[0] === "duckdb" && word === "-cmd") opaque = true;
       if (word === short || word === long) sql = words[++i] ?? "";
       else if (long && word.startsWith(`${long}=`)) sql = word.slice(long.length + 1);
       else if (words[0] !== "duckdb" && word.startsWith(short)) sql = word.slice(short.length);
