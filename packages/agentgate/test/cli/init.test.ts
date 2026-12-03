@@ -478,7 +478,14 @@ describe("agentgate init (CLI-1)", () => {
     for (const tc of cases) {
       const res = runBuiltCli(dir, ["hook"], JSON.stringify(tc.payload));
       expect(res.status, tc.label).toBe(0);
-      expect(res.stderr, tc.label).toBe("");
+      if (tc.expectedDecision === "deny") {
+        expect(res.stderr, tc.label).toContain("BLOCK");
+        expect(res.stderr, tc.label).toContain(`rule: ${tc.expectedRule}`);
+        expect(res.stderr, tc.label).toContain("safer:");
+        expect(res.stderr, tc.label).not.toContain("\x1b[");
+      } else {
+        expect(res.stderr, tc.label).toBe("");
+      }
       const parsed = JSON.parse(res.stdout);
       expect(parsed.hookSpecificOutput.hookEventName).toBe("PreToolUse");
       expect(parsed.hookSpecificOutput.permissionDecision).toBe(tc.expectedDecision);
@@ -514,7 +521,10 @@ describe("agentgate init (CLI-1)", () => {
       JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: "rm -rf /" } }),
     );
     expect(fallbackRes.status).toBe(0);
-    expect(fallbackRes.stderr).toBe("");
+    expect(fallbackRes.stderr).toContain("BLOCK");
+    expect(fallbackRes.stderr).toContain("rule: shell.rm-rf");
+    expect(fallbackRes.stderr).toContain("safer:");
+    expect(fallbackRes.stderr).not.toContain("\x1b[");
     const fallbackOut = JSON.parse(fallbackRes.stdout);
     expect(fallbackOut.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(fallbackOut.hookSpecificOutput.permissionDecisionReason).toContain("[shell.rm-rf]");
