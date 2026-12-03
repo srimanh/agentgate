@@ -98,7 +98,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
         ) : rows.length === 0 ? (
           <Empty
             title="No agent actions yet."
-            hint="Run `npx agentgate init` in a repo, then let your agent work. Rows appear here the moment they are checked."
+            hint="Run `npx agentgate-guard init` in a repo, then let your agent work. Rows appear here the moment they are checked."
           />
         ) : shown.length === 0 ? (
           <Empty

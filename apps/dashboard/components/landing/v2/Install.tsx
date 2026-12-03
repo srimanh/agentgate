@@ -7,8 +7,8 @@ const STEPS = [
   {
     n: "01",
     t: "Install the hook",
-    c: "npx agentgate init",
-    d: "Adds a pre-tool hook for Claude Code and writes agentgate.yaml.",
+    c: "npx agentgate-guard init",
+    d: "Installs agentgate-guard, writes agentgate.yaml, and registers the Claude Code pre-tool hook.",
   },
   {
     n: "02",

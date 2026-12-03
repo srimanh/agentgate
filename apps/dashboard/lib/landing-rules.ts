@@ -119,7 +119,7 @@ export const SHIPPED_RULES = [
 
 /** Install step 03 (real CLI output). */
 export const TRY = {
-  cmd: 'npx agentgate test --sql "DROP TABLE users"',
+  cmd: 'agentgate test --sql "DROP TABLE users"',
   out: "BLOCK  [sql.no-drop]  DROP table is not allowed",
   rule: "sql.no-drop",
 } as const;

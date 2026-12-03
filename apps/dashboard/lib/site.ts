@@ -4,7 +4,7 @@ import { BYPASSES } from "./proof";
 export const site = {
   name: "AGENTGATE",
   repo: "https://github.com/srimanh/agentgate",
-  install: "npx agentgate init",
+  install: "npx agentgate-guard init",
   license: "MIT",
   metrics: [
     { label: "verdicts", value: "allow · ask · block" },
