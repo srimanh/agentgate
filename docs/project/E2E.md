@@ -55,7 +55,7 @@ AGENTGATE_PROJECT_KEY=<redacted> bash scripts/e2e-approval.sh --scenario timeout
 | Original 120s timeout attempt | **CLI FAIL / server expiry PASS** | CLI fell back early to `ask` at `95.65 s` on a `>5000 ms` `GET`; server transitioned row to `expired` |
 | Local loopback mock timeout | **PASS (SIMULATED)** | Isolated localhost HTTP mock (`2 s` timeout, non-production) returned `permissionDecision: "deny"` (`approval.expired`) |
 | Final 120s live timeout retest | **PENDING OWNER AUTHORIZATION** | Blocked on [PR #111](https://github.com/srimanh/agentgate/pull/111) merge + explicit authorization from `@srimanh` |
-| Live dashboard UI verification | **PENDING MANUAL LOGIN & CAPTURE** | Protected behind `/login` (`307`); rendered UI & `NEXT_PUBLIC_SUPABASE_URL` post-login state require authorized manual login & screenshot capture |
+| Live dashboard UI verification | **LIVE PASS** | Authenticated production `/dashboard` (`LIVE`) and `/dashboard/events/...` detail views verified cleanly for Approve & Deny ([feed](../product/screenshots/e2e-dashboard-feed.png), [approved](../product/screenshots/e2e-dashboard-approver.png), [denied](../product/screenshots/e2e-dashboard-denied.png)) |
 
 ## Recorded Live Execution Ledger
 
@@ -154,31 +154,29 @@ All live checks below ran against `https://agentgate-killswitch.vercel.app` usin
 - During initial `#88` preflight, `defaultNotifyApproval()` in `apps/dashboard/lib/approvals.ts` still threw an unimplemented `SLK-1` stub error (`HTTP 502` when Slack env vars were set).
 - Fixed and merged to `main` via `PR #107` (`ee57beb`, `fix(api): wire Slack approval notification (SLK-1)`), unblocking live `#agentgate1` notifications.
 
-### 2. Production Dashboard Authentication & Supabase Environment Status — PENDING VERIFICATION
+### 2. Production Dashboard Authentication & Supabase Environment Status — RESOLVED & VERIFIED
 
-- **Initial blocker**: Production API wrote events to Supabase project `twvyvceqphsyrlndpvwv`, while the dashboard previously referenced `exurkojjyjosazzsklyd`, returning `404 · Event not found`.
-- **Prior unauthenticated observation (`2026-12-03T06:51:05Z`)**: Inspection of the pre-auth static chunk showed `NEXT_PUBLIC_SUPABASE_ANON_KEY` held the `twvyvceqphsyrlndpvwv` publishable key, **while `NEXT_PUBLIC_SUPABASE_URL` also held that publishable key instead of `https://twvyvceqphsyrlndpvwv.supabase.co`**.
-  - `https://agentgate-killswitch.vercel.app/dashboard` stayed at `CONNECTING` (`Total actions 0`, `Showing 0 of 0`).
-  - `https://agentgate-killswitch.vercel.app/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054` returned HTTP `500` (`Invalid supabaseUrl`).
-  - Direct read-only REST queries against `https://twvyvceqphsyrlndpvwv.supabase.co` confirmed HTTP `200` with both `30f8d361-...` (`approved`) and `4f0613d2-...` (`denied`).
-- **Current gated state (`2026-12-03T17:22Z`)**: `PR #106` (`feat(dashboard): add password gate`) is live; unauthenticated requests to `/dashboard`, `/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054`, and `/dashboard/events/4f0613d2-f072-463d-8d2b-3e0b7272b0eb` return `307` redirects to `/login`. Automated browser screenshot capture is blocked without authorized login & Chrome DevTools connection, so whether `NEXT_PUBLIC_SUPABASE_URL` now resolves post-login remains **unverified** until manual login inspection.
+- **Initial blockers**: Production dashboard previously pointed at `exurkojjyjosazzsklyd` and later failed with `Invalid supabaseUrl` when `NEXT_PUBLIC_SUPABASE_URL` temporarily held the publishable key value (`2026-12-03T06:51:05Z`).
+- **Resolved & verified (`2026-12-03`)**:
+  - Authenticated manual captures of `https://agentgate-killswitch.vercel.app/dashboard` confirm `LIVE` Supabase connectivity (`TOTAL ACTIONS 5`, `ASKED 5`, `SHOWING 6 OF 6 · NEWEST FIRST`) with zero errors ([`e2e-dashboard-feed.png`](../product/screenshots/e2e-dashboard-feed.png)).
+  - Event `30f8d361-a830-4f04-96c6-b38e92285054` renders session `e2e-approval-20261203T053343Z-ffc23c`, target `prod-db`, `REQUESTED 03/12/2026, 11:03:46`, and `APPROVED 03/12/2026, 11:05:18 by abhinivesh.s.s76` ([`e2e-dashboard-approver.png`](../product/screenshots/e2e-dashboard-approver.png)).
+  - Event `4f0613d2-f072-463d-8d2b-3e0b7272b0eb` renders session `e2e-deny-20261203T064052Z-e66e1c`, target `prod-db`, `REQUESTED 03/12/2026, 12:10:55`, and `DENIED 03/12/2026, 12:11:00 by abhinivesh.s.s76` ([`e2e-dashboard-denied.png`](../product/screenshots/e2e-dashboard-denied.png)).
 
-## Evidence Artifacts & Missing Screenshots
+## Evidence Artifacts & Screenshots
 
 - **Archived test harness**: [scripts/e2e-approval.sh](../../scripts/e2e-approval.sh)
 - **Archived terminal outputs**: Recorded verbatim above for Approve (`task-1271.log`) and Deny (`task-1397.log`).
-- **Pending manual screenshots under `docs/product/screenshots/` (none captured yet; zero fabricated files)**:
-  - `docs/product/screenshots/e2e-approve-terminal.png` — pending manual capture (verbatim terminal output archived above)
-  - `docs/product/screenshots/e2e-approve-slack.png` — pending manual capture from Slack `#agentgate1` (redacted)
-  - `docs/product/screenshots/e2e-deny-terminal.png` — pending manual capture (verbatim terminal output archived above)
-  - `docs/product/screenshots/e2e-deny-slack.png` — pending manual capture from Slack `#agentgate1` (redacted)
-  - `docs/product/screenshots/e2e-dashboard-feed.png` — pending authorized manual login at `https://agentgate-killswitch.vercel.app/dashboard`
-  - `docs/product/screenshots/e2e-dashboard-approver.png` — pending authorized manual login at `https://agentgate-killswitch.vercel.app/dashboard/events/30f8d361-a830-4f04-96c6-b38e92285054`
-  - `docs/product/screenshots/e2e-dashboard-denied.png` — pending authorized manual login at `https://agentgate-killswitch.vercel.app/dashboard/events/4f0613d2-f072-463d-8d2b-3e0b7272b0eb`
+- **Verified screenshots under [`docs/product/screenshots/`](../product/screenshots)**:
+  - Live dashboard feed (`/dashboard`, `LIVE`): [`e2e-dashboard-feed.png`](../product/screenshots/e2e-dashboard-feed.png)
+  - Live approved event detail (`30f8d361-a830-4f04-96c6-b38e92285054`, `APPROVED` by `abhinivesh.s.s76`): [`e2e-dashboard-approver.png`](../product/screenshots/e2e-dashboard-approver.png)
+  - Live denied event detail (`4f0613d2-f072-463d-8d2b-3e0b7272b0eb`, `DENIED` by `abhinivesh.s.s76`): [`e2e-dashboard-denied.png`](../product/screenshots/e2e-dashboard-denied.png)
+  - Slack `#agentgate1` approval cards (shows `12:02 PM` and `12:07` `#88` cards; note `11:03` Approve card sits above visible scroll while exact `11:03:46 -> 11:05:18` approval is shown in `e2e-dashboard-approver.png`): [`e2e-approve-slack.png`](../product/screenshots/e2e-approve-slack.png)
+  - Slack `#agentgate1` approval card for Deny (`12:10`, followed by `12:16 PM` Timeout card; buttons remain static per `#35`): [`e2e-deny-slack.png`](../product/screenshots/e2e-deny-slack.png)
+- **Not supplied as PNGs**: separate terminal PNG captures (`e2e-approve-terminal.png`, `e2e-deny-terminal.png`) were not captured; genuine verbatim terminal outputs are preserved in Sections 1 and 3 above.
 
 ## Known Limitations
 
-- `#88` (`E2E-1`) remains **open and incomplete** pending PR `#111` merge, owner-authorized final live 120s timeout retest, authenticated dashboard verification, and genuine visual screenshots.
+- `#88` (`E2E-1`) remains **open and incomplete** pending PR `#111` merge and owner-authorized final live 120s timeout retest.
 - Uses simulated `PreToolUse` JSON piped via `bash scripts/e2e-approval.sh` rather than an interactive Claude Code account; no real SQL query is ever executed.
 - Slack card visual status does not update after Approve/Deny clicks (`#35`, tracked separately).
 - On current `main`, `feat/88-e2e-approval-test` precedes PR `#111` (`fix/approval-polling-resilience`), so a single `GET /api/approvals/:id` request exceeding `5000 ms` (`APPROVAL_REQUEST_TIMEOUT_MS`) triggers local `ask` fallback; PR `#111` adds continuous transient GET retries until the deadline and fail-closed `approval.error` handling, while configurable mandatory remote-approval policy (`#74`) remains separate.
