@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node packages/agentgate/dist/cli/index.js hook",
+            "timeout": 130
+          }
+        ]
+      }
+    ]
+  }
+}
