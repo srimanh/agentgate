@@ -17,24 +17,42 @@ import { checkBudget } from "./budget.js";
 import { isProductionTarget } from "./targets.js";
 import { enabledPacks, evaluatePacks } from "../packs/index.js";
 
-/** Only SQL client flags contain SQL. A generic `-c` could be shell code or text. */
-function* shellSql(input: string, depth = 0): Generator<string> {
+const SQL_CLIENT_FLAGS = new Map([
+  ["psql", ["-c", "--command"]],
+  ["mysql", ["-e", "--execute"]],
+  ["duckdb", ["-c", "-cmd"]],
+]);
+
+const opaqueSql: Decision = {
+  decision: "ask",
+  rule: "sql.unverified",
+  reason: "SQL client input is not fully inspectable. Review before allowing it.",
+  risk: "medium",
+};
+
+/** Only recognized SQL clients use these flags to carry SQL. */
+function* shellSql(input: string, depth = 0): Generator<string | null> {
   if (depth > 3) return;
-  for (const { words } of parseCommands(input)) {
+  for (const { words, piped, redirected } of parseCommands(input)) {
     const inline = inlineScript(words);
     if (inline !== undefined) yield* shellSql(inline, depth + 1);
-    const client = words[0];
-    if (client !== "psql" && client !== "mysql") continue;
-    const short = client === "psql" ? "-c" : "-e";
-    const long = client === "psql" ? "--command" : "--execute";
+    const flags = SQL_CLIENT_FLAGS.get(words[0]);
+    if (!flags) continue;
+    const [short, long] = flags;
+    const statements: (string | null)[] = [];
+    let opaque = piped || redirected;
     for (let i = 1; i < words.length; i++) {
       const word = words[i];
       if (word === "--") break;
-      if (word === short || word === long) {
-        if (words[i + 1] !== undefined) yield words[++i];
-      } else if (word.startsWith(`${long}=`)) yield word.slice(long.length + 1);
-      else if (word.startsWith(short)) yield word.slice(short.length);
+      let sql: string | undefined;
+      if (word === short || word === long) sql = words[++i] ?? "";
+      else if (long && word.startsWith(`${long}=`)) sql = word.slice(long.length + 1);
+      else if (words[0] !== "duckdb" && word.startsWith(short)) sql = word.slice(short.length);
+      else if (/^(?:-f|--file(?:=|$)|-init(?:=|$))/.test(word)) opaque = true;
+      if (sql !== undefined) statements.push(sql.trim() ? sql : null);
     }
+    if (!statements.length || opaque) yield null;
+    yield* statements;
   }
 }
 
@@ -49,7 +67,8 @@ export function decide(a: Action, policy: Policy, budgetStore?: Map<string, numb
   if (a.tool === "shell") {
     checks.push(checkShell(a.input, policy));
     checks.push(checkSecrets(a.input, policy));
-    for (const sql of shellSql(a.input)) checks.push(checkSql(sql, policy, a.target));
+    for (const sql of shellSql(a.input))
+      checks.push(sql === null ? opaqueSql : checkSql(sql, policy, a.target));
   }
   if (a.tool === "http") checks.push(checkSecrets(a.input, policy));
   // PACK-0: enabled packs run after built-in rules, so built-in ids win ties.

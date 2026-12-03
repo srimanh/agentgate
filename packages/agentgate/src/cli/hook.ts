@@ -223,6 +223,7 @@ export async function runHook(
     action &&
     decision.decision === "ask" &&
     decision.rule !== "agentgate.error" &&
+    decision.rule !== "sql.unverified" &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.
