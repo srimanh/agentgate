@@ -11,6 +11,7 @@ import { isProductionTarget } from "../engine/targets.js";
 import { loadPolicy } from "../policy.js";
 import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
 import { sendEvent } from "./report.js";
+import { sessionFlagged } from "./observe.js";
 
 /** Shape Claude Code sends to PreToolUse hooks on stdin. */
 export interface HookInput {
@@ -143,6 +144,7 @@ export function toHookOutput(d: Decision) {
 export function evaluateHook(
   raw: string,
   load = loadPolicy,
+  flagged?: (session: string) => boolean,
 ): { action: Action | null; decision: Decision | null; approvalTimeoutSeconds?: number } {
   let input: HookInput;
   try {
@@ -160,10 +162,34 @@ export function evaluateHook(
     action = r.action;
     if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
     const approvalTimeoutSeconds = policy.approval.timeout_seconds;
-    if (action.tool === "sql") {
-      return { action, decision: decideSql(action, input, policy), approvalTimeoutSeconds };
+    const decision =
+      action.tool === "sql" ? decideSql(action, input, policy) : decide(action, policy);
+    if (decision.decision !== "allow" || !input.session_id || !flagged) {
+      return { action, decision, approvalTimeoutSeconds };
     }
-    return { action, decision: decide(action, policy), approvalTimeoutSeconds };
+    let risk = false;
+    try {
+      risk = flagged(action.sessionId);
+    } catch {
+      return {
+        action,
+        decision: failSafe("could not verify session risk"),
+        approvalTimeoutSeconds,
+      };
+    }
+    return {
+      action,
+      decision: risk
+        ? {
+            decision: "ask",
+            rule: "injection.session-risk",
+            reason:
+              "Recent web or GitHub content contained instruction-like text. Review this action before allowing it.",
+            risk: "medium",
+          }
+        : decision,
+      approvalTimeoutSeconds,
+    };
   } catch (e) {
     return { action, decision: failSafe((e as Error).message) };
   }
@@ -216,7 +242,11 @@ export async function runHook(
 ): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
+  const { action, decision, approvalTimeoutSeconds } = evaluateHook(
+    raw,
+    loadPolicy,
+    sessionFlagged,
+  );
   if (!decision) return; // not a guarded tool: no output, Claude Code continues
 
   if (

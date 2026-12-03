@@ -46,6 +46,7 @@ export const BUILTIN_RULE_IDS = [
   "sql.no-update-without-where",
   "sql.drop-index-prod",
   "shell.opaque-exec",
+  "injection.session-risk",
   "secrets.exfiltration",
   "secrets.url-credential",
   "secrets.cloud-metadata",

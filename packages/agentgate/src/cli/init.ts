@@ -10,6 +10,8 @@ import { templatePath } from "../policy.js";
 import { DEFAULT_APPROVAL_TIMEOUT_SECONDS } from "./approval.js";
 
 const HOOK_TIMEOUT_MARGIN_SECONDS = 10;
+const OBSERVE_MATCHER = "WebFetch|mcp__github__.*";
+const OBSERVE_COMMAND = "agentgate observe";
 const RUNNER_FLAG_ALLOWLIST = new Set([
   "-y",
   "--yes",
@@ -199,6 +201,9 @@ function readExistingSettings(file: string): Record<string, unknown> {
     if (!isPlainObject(parsed.hooks)) {
       throw new InitError('.claude/settings.json: "hooks" must be a JSON object');
     }
+    if (parsed.hooks.PostToolUse !== undefined && !Array.isArray(parsed.hooks.PostToolUse)) {
+      throw new InitError('.claude/settings.json: "hooks.PostToolUse" must be an array');
+    }
     if (parsed.hooks.PreToolUse !== undefined) {
       if (!Array.isArray(parsed.hooks.PreToolUse)) {
         throw new InitError('.claude/settings.json: "hooks.PreToolUse" must be an array');
@@ -261,14 +266,30 @@ export function runInit(cwd = process.cwd()): void {
     settingsChanged = true;
   }
 
+  const hooks = (settings.hooks ??= {}) as Record<string, unknown>;
+  const postToolUse = (hooks.PostToolUse ??= []) as unknown[];
+  const hasObserver = postToolUse.some(
+    (entry) =>
+      isPlainObject(entry) &&
+      entry.matcher === OBSERVE_MATCHER &&
+      Array.isArray(entry.hooks) &&
+      entry.hooks.some(
+        (hook) =>
+          isPlainObject(hook) && hook.type === "command" && hook.command === OBSERVE_COMMAND,
+      ),
+  );
+  if (!hasObserver) {
+    postToolUse.push({
+      matcher: OBSERVE_MATCHER,
+      hooks: [{ type: "command", command: OBSERVE_COMMAND, timeout: 5 }],
+    });
+    settingsChanged = true;
+  }
+
   if (settingsChanged) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
-    console.log(
-      foundAgentGateHook
-        ? "- updated PreToolUse hook timeout in .claude/settings.json"
-        : "- added PreToolUse hook to .claude/settings.json",
-    );
+    console.log("- configured AgentGate hooks in .claude/settings.json");
   } else {
     console.log("• hook already installed");
   }
