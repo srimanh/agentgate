@@ -642,15 +642,22 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(exp502.rule).toBe("approval.expired");
   });
 
-  it("fails closed without retries on malformed, mismatched, redirected, auth, or credential-leaking responses", async () => {
+  it("preserves ASK on pre-ID POST failures and fails closed with DENY on malformed, mismatched, or invalid GET responses", async () => {
     const c = makeFakeClock();
-    const cases: Array<{ label: string; fn: typeof fetch }> = [
+    const cases: Array<{
+      label: string;
+      expected: "ask" | "block";
+      expectedRule?: string;
+      fn: typeof fetch;
+    }> = [
       {
-        label: "401 auth",
+        label: "POST 401 auth",
+        expected: "ask",
         fn: (async () => jsonRes(401, { error: "unauthorized" })) as unknown as typeof fetch,
       },
       {
-        label: "redirect 302",
+        label: "POST redirect 302",
+        expected: "ask",
         fn: (async () =>
           new Response("", {
             status: 302,
@@ -659,10 +666,12 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       },
       {
         label: "POST malformed JSON",
+        expected: "ask",
         fn: (async () => new Response("{bad", { status: 201 })) as unknown as typeof fetch,
       },
       {
         label: "POST invalid expiresAt",
+        expected: "ask",
         fn: (async () =>
           jsonRes(201, {
             id: APPROVAL_ID,
@@ -673,6 +682,8 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       },
       {
         label: "GET mismatched id",
+        expected: "block",
+        expectedRule: "approval.error",
         fn: (async (_u: string, i?: RequestInit) =>
           i?.method === "POST"
             ? jsonRes(201, {
@@ -690,6 +701,8 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       },
       {
         label: "GET unknown status",
+        expected: "block",
+        expectedRule: "approval.error",
         fn: (async (_u: string, i?: RequestInit) =>
           i?.method === "POST"
             ? jsonRes(201, {
@@ -707,6 +720,8 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       },
       {
         label: "GET invalid decidedAt / pending decidedBy",
+        expected: "block",
+        expectedRule: "approval.error",
         fn: (async (_u: string, i?: RequestInit) =>
           i?.method === "POST"
             ? jsonRes(201, {
@@ -739,7 +754,8 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
         sleep: c.sleep,
         stderr: (l) => stderrLines.push(l),
       });
-      expect(d.decision, tc.label).toBe("ask");
+      expect(d.decision, tc.label).toBe(tc.expected);
+      if (tc.expectedRule) expect(d.rule, tc.label).toBe(tc.expectedRule);
       expect(postCalls, tc.label).toBe(1);
       expect(stderrLines.join("\n"), tc.label).not.toContain(KEY);
     }
@@ -1439,7 +1455,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(dLate.rule).toBe("approval.expired");
   });
 
-  it("preserves initial POST ASK fallback without retry, logs sanitized errors for non-retryable post-POST responses, and emits no duplicate events", async () => {
+  it("preserves initial POST ASK fallback without retry, fails closed (DENY) on non-retryable post-POST GET responses, and emits compatible hook JSON", async () => {
     // 1. Initial POST failure (network / 500 / timeout) -> 1 attempt only, preserves local ASK, redacts key
     for (const postErr of [
       () => {
@@ -1476,24 +1492,96 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(errs.join("\n")).not.toContain(KEY);
     }
 
-    // 2. Auth (401/403), 404, 302 redirect, malformed 200 JSON, and unexpected TypeError -> 0 retries, non-silent stderr
-    for (const badGet of [
-      () => jsonRes(401, { error: "unauthorized" }),
-      () => jsonRes(403, { error: "forbidden" }),
-      () => jsonRes(404, { error: "not found" }),
-      () =>
-        new Response("", {
-          status: 302,
-          headers: { location: "https://evil.example/steal" },
-        }),
-      () => new Response("{not-json", { status: 200 }),
-      () => {
-        throw new TypeError("Cannot read properties of undefined (reading 'status')");
+    // 2. Every non-retryable GET response after approval ID creation (201 or retained 502) -> DENY (approval.error), 0 retries, sanitized reason/stderr
+    const nonRetryableCases: Array<{
+      label: string;
+      postStatus?: 201 | 502;
+      expectedReasonPart: string;
+      getFn: () => Response;
+    }> = [
+      {
+        label: "GET 401",
+        expectedReasonPart: "HTTP 401",
+        getFn: () => jsonRes(401, { error: `unauthorized ${KEY}` }),
       },
-    ]) {
+      {
+        label: "GET 403",
+        expectedReasonPart: "HTTP 403",
+        getFn: () => jsonRes(403, { error: "forbidden" }),
+      },
+      {
+        label: "GET 404",
+        expectedReasonPart: "HTTP 404",
+        getFn: () => jsonRes(404, { error: "not found" }),
+      },
+      {
+        label: "GET 302 redirect",
+        expectedReasonPart: "redirect (302)",
+        getFn: () =>
+          new Response("", {
+            status: 302,
+            headers: { location: "https://evil.example/steal?token=SECRET_BODY" },
+          }),
+      },
+      {
+        label: "GET invalid JSON",
+        expectedReasonPart: "invalid JSON",
+        getFn: () => new Response("{not-json SECRET_BODY", { status: 200 }),
+      },
+      {
+        label: "GET invalid schema (pending with decidedBy)",
+        expectedReasonPart: "invalid response schema",
+        getFn: () =>
+          jsonRes(200, {
+            id: APPROVAL_ID,
+            status: "pending",
+            decidedBy: "evil-user",
+            decidedAt: null,
+          }),
+      },
+      {
+        label: "GET mismatched approval ID",
+        expectedReasonPart: "mismatched approval ID",
+        getFn: () =>
+          jsonRes(200, {
+            id: OTHER_ID,
+            status: "approved",
+            decidedBy: "priya",
+            decidedAt: null,
+          }),
+      },
+      {
+        label: "GET unsupported status",
+        expectedReasonPart: "unsupported approval status",
+        getFn: () =>
+          jsonRes(200, {
+            id: APPROVAL_ID,
+            status: "bypassed",
+            decidedBy: null,
+            decidedAt: null,
+          }),
+      },
+      {
+        label: "GET unexpected runtime TypeError",
+        expectedReasonPart: "Cannot read",
+        getFn: () => {
+          throw new TypeError(`Cannot read property (${KEY})`);
+        },
+      },
+      {
+        label: "POST 502 retained ID then GET 401",
+        postStatus: 502,
+        expectedReasonPart: "HTTP 401",
+        getFn: () => jsonRes(401, { error: "unauthorized" }),
+      },
+    ];
+
+    for (const tc of nonRetryableCases) {
       const c = makeFakeClock();
       let pCount = 0;
       let gCount = 0;
+      const requestedUrls: string[] = [];
+      const redirectModes: Array<RequestRedirect | undefined> = [];
       const errs: string[] = [];
       const d = await resolveApproval(askAction, askDecision, {
         policyTimeoutSeconds: 60,
@@ -1501,10 +1589,12 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
         wallNow: c.wallNow,
         sleep: c.sleep,
         stderr: (m) => errs.push(m),
-        fetchFn: (async (_u: string, init?: RequestInit) => {
+        fetchFn: (async (u: string, init?: RequestInit) => {
+          requestedUrls.push(u);
+          redirectModes.push(init?.redirect);
           if (init?.method === "POST") {
             pCount++;
-            return jsonRes(201, {
+            return jsonRes(tc.postStatus ?? 201, {
               id: APPROVAL_ID,
               eventId: EVENT_ID,
               status: "pending",
@@ -1512,16 +1602,28 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
             });
           }
           gCount++;
-          return badGet();
+          return tc.getFn();
         }) as unknown as typeof fetch,
       });
-      expect(d).toEqual(askDecision);
-      expect(pCount).toBe(1);
-      expect(gCount).toBe(1);
-      expect(errs.join("\n")).toContain("asking locally");
+      expect(d.decision, tc.label).toBe("block");
+      expect(d.rule, tc.label).toBe("approval.error");
+      expect(d.reason, tc.label).toContain(tc.expectedReasonPart);
+      expect(d.reason, tc.label).not.toContain("SECRET_BODY");
+      expect(d.reason, tc.label).not.toContain(KEY);
+      expect(d.reason, tc.label).not.toContain("evil.example");
+      expect(pCount, tc.label).toBe(1);
+      expect(gCount, tc.label).toBe(1);
+      expect(redirectModes, tc.label).toEqual(["manual", "manual"]);
+      expect(
+        requestedUrls.some((u) => u.includes("evil.example")),
+        tc.label,
+      ).toBe(false);
+      expect(errs.join("\n"), tc.label).toContain("failing closed");
+      expect(errs.join("\n"), tc.label).not.toContain(KEY);
+      expect(errs.join("\n"), tc.label).not.toContain("SECRET_BODY");
     }
 
-    // 3. runHook -> resolveApproval retry recovery & continuous-failure timeout skip sendEvent (0 duplicate events)
+    // 3. runHook -> resolveApproval retry recovery & post-POST fail-closed DENY skip sendEvent (0 duplicate events)
     const cwd = makeTempRepo();
     const reportMock = vi.fn().mockResolvedValue(undefined);
     const outChunks: string[] = [];
@@ -1575,6 +1677,44 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(hookPosts).toBe(1);
       expect(reportMock).not.toHaveBeenCalled();
       expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("allow");
+
+      // Post-POST GET 401 inside runHook emits compatible PreToolUse DENY JSON and skips sendEvent
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s-hook-fail-closed",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: "DELETE FROM users WHERE id = 1" },
+        });
+      });
+      const cDeny = makeFakeClock();
+      await runHook(
+        (action, decision, opts) =>
+          resolveApproval(action, decision, {
+            ...opts,
+            now: cDeny.now,
+            wallNow: cDeny.wallNow,
+            sleep: cDeny.sleep,
+            stderr: () => {},
+            fetchFn: (async (_u: string, init?: RequestInit) =>
+              init?.method === "POST"
+                ? jsonRes(201, {
+                    id: APPROVAL_ID,
+                    eventId: EVENT_ID,
+                    status: "pending",
+                    expiresAt: new Date(cDeny.wallNow() + 30_000).toISOString(),
+                  })
+                : jsonRes(401, { error: "unauthorized" })) as unknown as typeof fetch,
+          }),
+        reportMock,
+      );
+      expect(reportMock).not.toHaveBeenCalled();
+      const hookDenyOut = JSON.parse(outChunks.join(""));
+      expect(hookDenyOut.hookSpecificOutput.hookEventName).toBe("PreToolUse");
+      expect(hookDenyOut.hookSpecificOutput.permissionDecision).toBe("deny");
+      expect(hookDenyOut.hookSpecificOutput.permissionDecisionReason).toContain(
+        "AgentGate [approval.error]:",
+      );
     } finally {
       process.chdir(origCwd);
       outSpy.mockRestore();
