@@ -7,6 +7,7 @@
  */
 import type { Action, Decision, Policy, Tool } from "../types.js";
 import { decide } from "../engine/index.js";
+import { withOwasp } from "../owasp.js";
 import { isProductionTarget } from "../engine/targets.js";
 import { loadPolicy } from "../policy.js";
 import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
@@ -216,8 +217,9 @@ export async function runHook(
 ): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
-  if (!decision) return; // not a guarded tool: no output, Claude Code continues
+  const { action, decision: evaluated, approvalTimeoutSeconds } = evaluateHook(raw);
+  if (!evaluated) return; // not a guarded tool: no output, Claude Code continues
+  const decision = withOwasp(evaluated);
 
   if (
     action &&

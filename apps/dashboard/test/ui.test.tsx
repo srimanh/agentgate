@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { OwaspLabel } from "@/components/dashboard/OwaspLabel";
 import { Badge, Card, NumberTicker, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
 
 describe("ui components", () => {
+  it("labels a historical blocked event without a stored OWASP field", () => {
+    const html = renderToStaticMarkup(<OwaspLabel rule="sql.no-drop" decision="block" />);
+    expect(html).toContain("LLM06 Excessive Agency");
+    expect(renderToStaticMarkup(<OwaspLabel rule="default" decision="allow" />)).toBe("");
+    expect(renderToStaticMarkup(<OwaspLabel rule="approval.expired" decision="block" />)).toBe("");
+  });
+
+  it.each(["pack.ci-secrets.dump-secrets-context", "pack.mcp-poisoning.gh-api-public"])(
+    "labels %s as disclosure, not excessive agency",
+    (rule) => {
+      const html = renderToStaticMarkup(<OwaspLabel rule={rule} decision="block" />);
+      expect(html).toContain("LLM02 Sensitive Information Disclosure");
+      expect(html).not.toContain("LLM06");
+    },
+  );
+
   it("Badge renders verdict", () => {
     const html = renderToStaticMarkup(<Badge verdict="block">block</Badge>);
     expect(html).toContain('data-verdict="block"');

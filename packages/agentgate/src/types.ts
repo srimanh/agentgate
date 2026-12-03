@@ -1,5 +1,7 @@
 /** Shared contract. Everyone builds against these types. Change only via PR. */
 
+import type { OwaspId } from "./owasp.js";
+
 export type Tool = "sql" | "shell" | "http" | "file";
 
 export interface Action {
@@ -18,6 +20,7 @@ export interface Decision {
   rule: string; // e.g. "sql.no-drop"
   reason: string; // short human reason
   risk: Risk;
+  owasp?: OwaspId;
 }
 
 export interface Policy {
