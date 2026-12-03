@@ -33,22 +33,29 @@ export function formatWaitingTime(createdAtIso: string, nowMs: number): string {
 }
 
 /**
- * DSH-4: read-only pending approvals panel backed by existing Realtime hooks.
+ * DSH-4: read-only pending approvals panel backed by authenticated reads.
  * Decision buttons stay disabled until DSH-7 authentication is merged.
  */
-export function ApprovalsPanel() {
-  const approvalsState = useApprovals();
-  const eventsState = useEvents();
+export function ApprovalsPanel({
+  connected = true,
+  events,
+}: {
+  connected?: boolean;
+  events?: FeedEvent[];
+}) {
+  const approvalsState = useApprovals(connected);
+  const eventsState = useEvents(connected && events === undefined);
+  const eventRows = events ?? eventsState.rows;
 
   const pending = useMemo(() => selectPendingApprovals(approvalsState.rows), [approvalsState.rows]);
 
   const eventById = useMemo(() => {
     const map = new Map<string, FeedEvent>();
-    for (const ev of eventsState.rows) {
+    for (const ev of eventRows) {
       map.set(ev.id, ev);
     }
     return map;
-  }, [eventsState.rows]);
+  }, [eventRows]);
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
