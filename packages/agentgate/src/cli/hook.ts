@@ -7,6 +7,8 @@
  */
 import type { Action, Decision, Policy, Tool } from "../types.js";
 import { decide } from "../engine/index.js";
+import { checkBudget, type LoopCounter } from "../engine/budget.js";
+import { persistentLoopCounter } from "./loop-state.js";
 import { isProductionTarget } from "../engine/targets.js";
 import { loadPolicy } from "../policy.js";
 import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
@@ -143,6 +145,7 @@ export function toHookOutput(d: Decision) {
 export function evaluateHook(
   raw: string,
   load = loadPolicy,
+  counter?: LoopCounter,
 ): { action: Action | null; decision: Decision | null; approvalTimeoutSeconds?: number } {
   let input: HookInput;
   try {
@@ -161,9 +164,13 @@ export function evaluateHook(
     if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
     const approvalTimeoutSeconds = policy.approval.timeout_seconds;
     if (action.tool === "sql") {
-      return { action, decision: decideSql(action, input, policy), approvalTimeoutSeconds };
+      return {
+        action,
+        decision: decideSql(action, input, policy, counter),
+        approvalTimeoutSeconds,
+      };
     }
-    return { action, decision: decide(action, policy), approvalTimeoutSeconds };
+    return { action, decision: decide(action, policy, counter), approvalTimeoutSeconds };
   } catch (e) {
     return { action, decision: failSafe((e as Error).message) };
   }
@@ -175,7 +182,7 @@ const RANK = { allow: 0, ask: 1, block: 2 } as const;
  * SQL tools: decide every extracted statement and keep the strictest result
  * (block > ask > allow). On production, input we cannot read asks (ADR 0002).
  */
-function decideSql(action: Action, h: HookInput, policy: Policy): Decision {
+function decideSql(action: Action, h: HookInput, policy: Policy, counter?: LoopCounter): Decision {
   const inputs = sqlInputs(h.tool_input ?? {});
   if (inputs.length === 0 && isProductionTarget(action.target, policy))
     return {
@@ -184,9 +191,13 @@ function decideSql(action: Action, h: HookInput, policy: Policy): Decision {
       reason: `No SQL found in input for production target "${action.target}"`,
       risk: "medium",
     };
-  return (inputs.length ? inputs : [""])
-    .map((input) => decide({ ...action, input }, policy))
+  // Count the hook call once, even if the MCP payload contains several statements.
+  const verdict = (inputs.length ? inputs : [""])
+    .map((input) => decide({ ...action, input }, policy, () => 0))
     .reduce((a, b) => (RANK[b.decision] > RANK[a.decision] ? b : a));
+  const budget = checkBudget(action, policy, counter);
+  if (verdict.decision === "block" || !budget) return verdict;
+  return budget;
 }
 
 /**
@@ -216,13 +227,18 @@ export async function runHook(
 ): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
+  const { action, decision, approvalTimeoutSeconds } = evaluateHook(
+    raw,
+    loadPolicy,
+    persistentLoopCounter(),
+  );
   if (!decision) return; // not a guarded tool: no output, Claude Code continues
 
   if (
     action &&
     decision.decision === "ask" &&
     decision.rule !== "agentgate.error" &&
+    decision.rule !== "budget.state-error" &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.

@@ -1,5 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -173,6 +181,51 @@ describe("reporting and hook resilience (CLI-3)", () => {
   afterAll(() => {
     for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
     if (buildRoot) rmSync(buildRoot, { recursive: true, force: true });
+  });
+
+  it("denies the 21st separate hook process, without sharing counts across sessions", async () => {
+    const cwd = makePolicyRepo();
+    const input = (session_id: string) =>
+      JSON.stringify({
+        session_id,
+        tool_name: "Bash",
+        tool_input: { command: "printf synthetic-loop" },
+      });
+    const verdict = async (session: string) => {
+      const r = await runCliAsync(cwd, input(session), {});
+      expect(r.code).toBe(0);
+      return JSON.parse(r.stdout).hookSpecificOutput;
+    };
+    for (let count = 0; count < 20; count++) {
+      expect((await verdict("loop-test")).permissionDecision).toBe("allow");
+    }
+    expect((await verdict("another-session")).permissionDecision).toBe("allow");
+    const blocked = await verdict("loop-test");
+    expect(blocked.permissionDecision).toBe("deny");
+    expect(blocked.permissionDecisionReason).toContain("[budget.loop]");
+    const stored = readFileSync(join(cwd, ".agentgate", "state.json"), "utf8");
+    expect(stored).not.toContain("printf synthetic-loop");
+    expect(stored).not.toContain("loop-test");
+  }, 30_000);
+
+  it("does not lose updates from parallel hook processes", async () => {
+    const cwd = makePolicyRepo();
+    const payload = JSON.stringify({
+      session_id: "parallel-loop-test",
+      tool_name: "Bash",
+      tool_input: { command: "printf synthetic-parallel" },
+    });
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => runCliAsync(cwd, payload, {})),
+    );
+    for (const result of results) {
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
+    }
+    const state = JSON.parse(readFileSync(join(cwd, ".agentgate", "state.json"), "utf8"));
+    const sessions = Object.values(state.sessions) as { counts: Record<string, number> }[];
+    expect(sessions).toHaveLength(1);
+    expect(Object.values(sessions[0].counts)).toEqual([8]);
   });
 
   const sampleAction: Action = {

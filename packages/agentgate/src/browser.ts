@@ -54,6 +54,7 @@ export const BUILTIN_RULE_IDS = [
   "prod.unknown-tool",
   "prod.unreadable-input",
   "budget.loop",
+  "budget.state-error",
   "approval.approved",
   "approval.denied",
   "approval.expired",

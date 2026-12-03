@@ -13,7 +13,7 @@ import { ALLOW } from "../types.js";
 import { checkSql, isWriteSql } from "./sql.js";
 import { checkShell } from "./shell.js";
 import { checkSecrets } from "./secrets.js";
-import { checkBudget } from "./budget.js";
+import { checkBudget, type LoopCounter } from "./budget.js";
 import { isProductionTarget } from "./targets.js";
 import { enabledPacks, evaluatePacks } from "../packs/index.js";
 
@@ -22,7 +22,11 @@ import { enabledPacks, evaluatePacks } from "../packs/index.js";
  * Order: any block (from any check) wins, then any ask (e.g. shell.opaque-exec),
  * then production approval, then allow.
  */
-export function decide(a: Action, policy: Policy, budgetStore?: Map<string, number>): Decision {
+export function decide(
+  a: Action,
+  policy: Policy,
+  budgetStore?: Map<string, number> | LoopCounter,
+): Decision {
   const checks: (Decision | null)[] = [];
   if (a.tool === "sql") checks.push(checkSql(a.input, policy, a.target));
   if (a.tool === "shell") {
