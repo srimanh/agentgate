@@ -49,7 +49,7 @@ npx agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json`. Add `.agentgate/` to `.gitignore` for local hook state. Keep the AgentGate binary on your PATH: the optional PostToolUse warning hook runs `agentgate observe` directly. It scans bounded WebFetch and `mcp__github__*` output for instruction-like text, then asks before otherwise allowed guarded actions in that session for one hour. It never downgrades a block or stores response text. It does not inspect other MCP servers, unguarded tools, or all injection forms.
+Commit `agentgate.yaml` and `.claude/settings.json`. Add `.agentgate/` to `.gitignore` for local hook state. New hooks use the repo-local AgentGate executable when installed, or fall back to an installed executable on PATH. They do not download a package at runtime. It scans bounded WebFetch and `mcp__github__*` output for instruction-like text, then asks before otherwise allowed guarded actions in that session for one hour. It never downgrades a block or stores response text. Expired markers are cleaned up on new signals. If the 256-marker limit is reached, guarded actions in the repo ask for one hour rather than losing a signal. It does not inspect other MCP servers, unguarded tools, or all injection forms.
 
 ### Verify the hook locally (no Claude Code account required)
 

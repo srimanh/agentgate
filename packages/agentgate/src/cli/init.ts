@@ -11,7 +11,14 @@ import { DEFAULT_APPROVAL_TIMEOUT_SECONDS } from "./approval.js";
 
 const HOOK_TIMEOUT_MARGIN_SECONDS = 10;
 const OBSERVE_MATCHER = "WebFetch|mcp__github__.*";
-const OBSERVE_COMMAND = "agentgate observe";
+// New hooks use the same resolver, with no registry fallback. Claude sets
+// CLAUDE_PROJECT_DIR even when the tool itself runs from a nested directory.
+const OBSERVE_COMMAND = hookCommand("observe");
+
+function hookCommand(subcommand: "hook" | "observe"): string {
+  const local = '"${CLAUDE_PROJECT_DIR:-.}/node_modules/.bin/agentgate"';
+  return `if [ -x ${local} ]; then exec ${local} ${subcommand}; else exec agentgate ${subcommand}; fi`;
+}
 const RUNNER_FLAG_ALLOWLIST = new Set([
   "-y",
   "--yes",
@@ -91,6 +98,8 @@ function isAgentGateCommandHook(hook: unknown): hook is Record<string, unknown> 
   if (!isPlainObject(hook) || hook.type !== "command" || typeof hook.command !== "string") {
     return false;
   }
+
+  if (hook.args === undefined && hook.command === hookCommand("hook")) return true;
 
   // Claude Code exec-form hooks pass `command` as executable + `args` array.
   if (hook.args !== undefined) {
@@ -261,13 +270,28 @@ export function runInit(cwd = process.cwd()): void {
     const preToolUse = (hooks.PreToolUse ??= []) as unknown[];
     preToolUse.push({
       matcher: "*",
-      hooks: [{ type: "command", command: "npx agentgate hook", timeout: requiredTimeout }],
+      hooks: [{ type: "command", command: hookCommand("hook"), timeout: requiredTimeout }],
     });
     settingsChanged = true;
   }
 
   const hooks = (settings.hooks ??= {}) as Record<string, unknown>;
   const postToolUse = (hooks.PostToolUse ??= []) as unknown[];
+  for (const entry of postToolUse) {
+    if (!isPlainObject(entry) || entry.matcher !== OBSERVE_MATCHER || !Array.isArray(entry.hooks))
+      continue;
+    for (const hook of entry.hooks) {
+      if (
+        isPlainObject(hook) &&
+        hook.type === "command" &&
+        hook.args === undefined &&
+        hook.command === "agentgate observe"
+      ) {
+        hook.command = OBSERVE_COMMAND;
+        settingsChanged = true;
+      }
+    }
+  }
   const hasObserver = postToolUse.some(
     (entry) =>
       isPlainObject(entry) &&

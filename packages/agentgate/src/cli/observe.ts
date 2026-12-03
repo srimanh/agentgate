@@ -7,12 +7,19 @@ import {
   mkdirSync,
   openSync,
   futimesSync,
+  opendirSync,
+  unlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 import { hasInjectionSignal, MAX_SCAN_CHARS } from "../engine/injection.js";
 
 const TTL_MS = 60 * 60 * 1000;
 const MAX_HOOK_BYTES = 1024 * 1024;
+export const MAX_SESSION_MARKERS = 256;
+const MARKER_NAME = /^[a-f0-9]{64}$/;
+const OVERFLOW = "overflow";
+const BUSY = ".update-lock";
+const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
 const signalDir = (cwd: string) => join(cwd, ".agentgate", "injection");
 const signalPath = (cwd: string, session: string) =>
   join(signalDir(cwd), createHash("sha256").update(session).digest("hex"));
@@ -34,12 +41,9 @@ function verifiedDir(path: string, create: boolean): boolean {
   }
 }
 
-/** Store only a digest and modification time, never remote response text. */
-export function markSession(session: string, cwd = process.cwd()): void {
-  verifiedDir(join(cwd, ".agentgate"), true);
-  verifiedDir(signalDir(cwd), true);
+function touchMarker(path: string): void {
   const fd = openSync(
-    signalPath(cwd, session),
+    path,
     constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     0o600,
   );
@@ -52,17 +56,73 @@ export function markSession(session: string, cwd = process.cwd()): void {
   }
 }
 
-export function sessionFlagged(session: string, cwd = process.cwd(), now = Date.now()): boolean {
-  if (!verifiedDir(join(cwd, ".agentgate"), false) || !verifiedDir(signalDir(cwd), false))
-    return false;
+function markerActive(path: string, now: number): boolean {
   try {
-    const marker = lstatSync(signalPath(cwd, session));
+    const marker = lstatSync(path);
     if (!marker.isFile()) throw new Error("Invalid AgentGate session marker");
     return now - marker.mtimeMs < TTL_MS;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (missing(e)) return false;
     throw e;
   }
+}
+
+/** Store only digests and timestamps. At capacity, ask project-wide rather than evict active flags. */
+export function markSession(session: string, cwd = process.cwd()): void {
+  verifiedDir(join(cwd, ".agentgate"), true);
+  const dir = signalDir(cwd);
+  verifiedDir(dir, true);
+  const overflow = join(dir, OVERFLOW);
+  const lockPath = join(dir, BUSY);
+  let lock: number;
+  try {
+    lock = openSync(lockPath, "wx", 0o600);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    // Another observer is updating, or was interrupted. Never discard a signal.
+    touchMarker(overflow);
+    return;
+  }
+  try {
+    const now = Date.now();
+    const path = signalPath(cwd, session);
+    const listing = opendirSync(dir);
+    let count = 0;
+    let scanned = 0;
+    try {
+      for (let entry; (entry = listing.readSync());) {
+        if (++scanned > MAX_SESSION_MARKERS * 2) {
+          touchMarker(overflow);
+          return;
+        }
+        if (!MARKER_NAME.test(entry.name) || !entry.isFile()) continue;
+        const candidate = join(dir, entry.name);
+        if (markerActive(candidate, now)) count++;
+        else {
+          try {
+            unlinkSync(candidate);
+          } catch (e) {
+            if (!missing(e)) throw e;
+          }
+        }
+      }
+    } finally {
+      listing.closeSync();
+    }
+    if (count >= MAX_SESSION_MARKERS && !markerActive(path, now)) touchMarker(overflow);
+    else touchMarker(path);
+  } finally {
+    closeSync(lock);
+    unlinkSync(lockPath);
+  }
+}
+
+export function sessionFlagged(session: string, cwd = process.cwd(), now = Date.now()): boolean {
+  if (!verifiedDir(join(cwd, ".agentgate"), false) || !verifiedDir(signalDir(cwd), false))
+    return false;
+  return (
+    markerActive(join(signalDir(cwd), OVERFLOW), now) || markerActive(signalPath(cwd, session), now)
+  );
 }
 
 export function observeToolResult(
