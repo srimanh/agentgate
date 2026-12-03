@@ -16,7 +16,7 @@ node scripts/create-issues.mjs --update    # sync title, body, labels, assignee,
 node scripts/create-issues.mjs --assign    # assign owners to unassigned issues
 node scripts/generate-tasks.mjs            # regenerate the task tracker
 
-npm run build -w agentgate-guard
+npm run build -w packages/agentgate
 node scripts/bench-hook.mjs                # 50 safe Bash allow subprocess runs + empty-Node ref
 node scripts/bench-hook.mjs --include-sql  # also benchmark 50 safe SQL SELECT subprocess runs
 node scripts/bench-hook.mjs --json         # structured JSON output with raw sample arrays

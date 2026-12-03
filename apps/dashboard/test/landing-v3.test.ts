@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_POLICY, KNOWN_RULE_IDS, decide } from "agentgate-guard/src/browser";
+import { DEFAULT_POLICY, KNOWN_RULE_IDS, decide } from "@srimanh/agentgate/src/browser";
 import { parseEvent } from "@/lib/events";
 import { cursorLabel, magnet, mmss, progress, tilt } from "@/lib/motion";
 import {

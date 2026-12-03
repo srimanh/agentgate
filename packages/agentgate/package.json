@@ -1,5 +1,5 @@
 {
-  "name": "agentgate-guard",
+  "name": "@srimanh/agentgate",
   "version": "0.1.0",
   "description": "Runtime firewall for AI coding agents. Block destructive actions before they run.",
   "type": "module",

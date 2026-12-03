@@ -2,7 +2,7 @@
  * Playground logic (WEB-2). Runs the real AgentGate engine with the default
  * template policy, entirely in the browser: no network, no telemetry.
  */
-import { DEFAULT_POLICY, explainAction } from "agentgate-guard/src/browser";
+import { DEFAULT_POLICY, explainAction } from "@srimanh/agentgate/src/browser";
 
 export type PlayTool = "shell" | "sql";
 export type PlayVerdict = "allow" | "ask" | "block";

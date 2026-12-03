@@ -1,5 +1,5 @@
 /** Real-engine verdicts for the policy editor preview. Imported lazily (engine chunk). */
-import { DEFAULT_POLICY, decide } from "agentgate-guard/src/browser";
+import { DEFAULT_POLICY, decide } from "@srimanh/agentgate/src/browser";
 import { PREVIEW, type Toggles, applyToggles } from "./policy-model";
 
 export interface PreviewRow {

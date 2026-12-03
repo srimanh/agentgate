@@ -22,9 +22,9 @@ jobs:
       - name: Format, lint, typecheck, test
         run: npm run ci
       - name: Coverage gate (engine)
-        run: npm run test:coverage -w agentgate-guard
+        run: npm run test:coverage -w packages/agentgate
       - name: Build npm package
-        run: npm run build -w agentgate-guard
+        run: npm run build -w packages/agentgate
       - name: Smoke test CLI
         run: |
           node packages/agentgate/dist/cli/index.js test --sql "DROP TABLE users" | grep -q BLOCK
