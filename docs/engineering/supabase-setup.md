@@ -60,15 +60,21 @@ SUPABASE_SERVICE_ROLE_KEY=<your-secret-or-service-role-key>
 ### A. Read-only SQL checks (SQL Editor)
 
 1. Run the Section 2 query after setup or migration. Expect both tables with RLS enabled, no public read policies, and no `supabase_realtime` membership. If a schema-wide or all-tables publication includes these tables, the migration stops without committing; have the database owner narrow the publication first.
-2. Inspect table-level `GRANT`s separately from RLS:
+2. Inspect privileges separately from RLS. The migration removes direct table and column grants to `PUBLIC`, `anon`, and `authenticated` on these two tables and refuses to commit if client roles still inherit access. Reconcile any broader role membership with the database owner; don't remove shared grants blindly.
 
 ```sql
-SELECT grantee, table_name, privilege_type
-FROM information_schema.role_table_grants
+SELECT grantee, table_name, privilege_type, NULL::text AS column_name
+FROM information_schema.table_privileges
 WHERE table_schema = 'public'
   AND table_name IN ('events', 'approvals')
   AND grantee IN ('anon', 'authenticated', 'service_role', 'PUBLIC')
-ORDER BY table_name, grantee, privilege_type;
+UNION ALL
+SELECT grantee, table_name, privilege_type, column_name
+FROM information_schema.column_privileges
+WHERE table_schema = 'public'
+  AND table_name IN ('events', 'approvals')
+  AND grantee IN ('anon', 'authenticated', 'service_role', 'PUBLIC')
+ORDER BY table_name, grantee, privilege_type, column_name;
 ```
 
 ### B. Read-only staging checks

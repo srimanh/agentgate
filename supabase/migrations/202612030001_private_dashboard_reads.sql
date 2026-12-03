@@ -6,7 +6,39 @@ alter table public.events enable row level security;
 alter table public.approvals enable row level security;
 drop policy if exists "read events" on public.events;
 drop policy if exists "read approvals" on public.approvals;
-revoke select on table public.events, public.approvals from public, anon, authenticated;
+-- RLS does not mediate every table privilege, and table-level revocation does
+-- not remove independent column grants. Limit changes to these two tables.
+revoke all privileges on table public.events, public.approvals from public, anon, authenticated;
+do $$
+declare
+  table_id regclass;
+  column_names text;
+  client_role text;
+  table_privileges text := 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER';
+begin
+  if current_setting('server_version_num')::integer >= 170000 then
+    table_privileges := table_privileges || ', MAINTAIN';
+  end if;
+
+  foreach table_id in array array['public.events'::regclass, 'public.approvals'::regclass] loop
+    select string_agg(quote_ident(attname), ', ' order by attnum)
+    into column_names
+    from pg_attribute
+    where attrelid = table_id and attnum > 0 and not attisdropped;
+
+    execute format('revoke all privileges (%s) on table %s from public, anon, authenticated',
+                   column_names, table_id);
+
+    -- Stop instead of silently leaving inherited access or changing shared roles.
+    foreach client_role in array array['anon', 'authenticated'] loop
+      if has_table_privilege(client_role, table_id, table_privileges)
+         or has_any_column_privilege(client_role, table_id, 'SELECT, INSERT, UPDATE, REFERENCES') then
+        raise exception '% still has effective privileges on %; reconcile inherited grants before applying this migration',
+                        client_role, table_id;
+      end if;
+    end loop;
+  end loop;
+end $$;
 grant usage on schema public to service_role;
 grant select, insert on table public.events to service_role;
 grant select, insert, update on table public.approvals to service_role;
