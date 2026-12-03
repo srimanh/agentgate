@@ -7,6 +7,7 @@ import { GENERIC_ERROR } from "@/lib/use-live";
 import { browserDb, hasBrowserDb } from "@/lib/supabase-browser";
 import { demoApprovals, demoEvents } from "@/lib/demo";
 import { CopyButton } from "./CopyButton";
+import { OwaspLabel } from "./OwaspLabel";
 import { fullTime } from "./format";
 
 type State =
@@ -102,6 +103,7 @@ export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }
           </h1>
         </div>
         <p className="max-w-2xl text-muted">{e.reason}</p>
+        <OwaspLabel rule={e.rule} decision={e.decision} />
       </header>
 
       <section className="flex flex-col gap-3">

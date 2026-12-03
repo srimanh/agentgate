@@ -10,6 +10,7 @@
  */
 import type { Action, Decision, Policy } from "../types.js";
 import { ALLOW } from "../types.js";
+import { withOwasp } from "../owasp.js";
 import { checkSql, isWriteSql } from "./sql.js";
 import { checkShell } from "./shell.js";
 import { checkSecrets } from "./secrets.js";
@@ -38,21 +39,21 @@ export function decide(a: Action, policy: Policy, budgetStore?: Map<string, numb
   checks.push(checkBudget(a, policy, budgetStore));
 
   const hit = checks.find((d) => d && d.decision === "block");
-  if (hit) return hit;
+  if (hit) return withOwasp(hit);
   // Rule-specific asks (e.g. sql.drop-index-prod) beat the generic prod approval.
   const asked = checks.find((d) => d && d.decision === "ask");
-  if (asked) return asked;
+  if (asked) return withOwasp(asked);
 
   // ENG-5: production writes need a human.
   if (isProductionTarget(a.target, policy)) {
     const write = a.tool === "sql" ? isWriteSql(a.input) : a.tool !== "file";
     if (write)
-      return {
+      return withOwasp({
         decision: "ask",
         rule: "prod.approval",
         reason: `Write to production target "${a.target}"`,
         risk: "medium",
-      };
+      });
   }
   return ALLOW;
 }

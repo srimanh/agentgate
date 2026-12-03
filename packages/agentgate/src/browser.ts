@@ -9,6 +9,7 @@ import { PACKS } from "./packs/index.js";
 import type { Policy } from "./types.js";
 
 export * from "./types.js";
+export { owaspForRule, OWASP_2025, type OwaspId } from "./owasp.js";
 export { decide } from "./engine/index.js";
 export { explainAction, type Explanation } from "./engine/explain.js";
 
