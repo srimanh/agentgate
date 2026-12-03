@@ -647,3 +647,464 @@ body {
     box-shadow: inset 2px 0 0 #ff3b30;
   }
 }
+
+/* ───────── v4 "story" layer (components/landing/v4) ─────────
+   Server HTML = final state. v4/Scenes adds .v4-on / .scene-on / .fill-on only when
+   motion is allowed; every rule below is scoped to those classes. */
+
+/* Chapter zoom: card scales 0.92→1 with rounded corners as it enters, shrinks as it leaves. */
+.v4-on .v4-zoom {
+  --s: calc(0.94 + 0.06 * var(--zin, 1) - 0.05 * var(--zout, 0));
+  transform: scale(var(--s));
+  clip-path: inset(0 round calc((1 - var(--zin, 1) + var(--zout, 0)) * 48px));
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+@media (max-width: 1023px) {
+  .v4-on .v4-zoom {
+    --s: calc(0.975 + 0.025 * var(--zin, 1));
+    clip-path: inset(0 round calc((1 - var(--zin, 1)) * 24px));
+  }
+}
+.v4-tear svg {
+  display: block;
+}
+
+/* Pinned scenes (lg+). */
+@media (min-width: 1024px) {
+  .scene-on.v4-scene {
+    height: 420vh;
+  }
+  .scene-on.v4-how {
+    height: 340vh;
+  }
+  .scene-on .scene-stage {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+  }
+  .scene-on .scene-stage > * {
+    width: 100%;
+  }
+
+  /* CASE_01: photo per step */
+  .scene-on .shot {
+    opacity: 0;
+    transition: opacity 0.5s ease;
+  }
+  .scene-on .shot img {
+    transform: scale(calc(1.04 + var(--p, 0) * 0.18));
+    transition: transform 0.2s linear;
+  }
+  .scene-on[data-step="0"] .shot-0,
+  .scene-on[data-step="1"] .shot-1,
+  .scene-on[data-step="2"] .shot-2,
+  .scene-on[data-step="3"] .shot-3,
+  .scene-on[data-step="4"] .shot-4 {
+    opacity: 1;
+  }
+  .scene-on[data-step="2"] .shot-hot {
+    animation: v4-glitch 0.9s steps(2) 2;
+  }
+  .scene-on[data-step="2"] .shot-hot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #ff1a2d;
+    mix-blend-mode: multiply;
+    animation: v4-flash 0.9s ease-out forwards;
+  }
+  .scene-on .shot-stamp {
+    opacity: 0;
+    transform: scale(1.8) rotate(-6deg);
+    transition:
+      opacity 0.2s,
+      transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+  .scene-on.at-2 .shot-stamp {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+  .scene-on .scene-bar > span {
+    transform: scaleX(var(--p, 1));
+  }
+  .scene-on .scene-spine {
+    transform: scaleY(var(--p, 1));
+  }
+  .scene-on .step {
+    color: #6e6a62;
+    transition: color 0.3s;
+  }
+  .scene-on .step .step-dot {
+    background: var(--ag-bg);
+    color: #6e6a62;
+    border-color: #6e6a62;
+    transition: all 0.3s;
+  }
+  .scene-on .step-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.45s ease,
+      opacity 0.3s;
+  }
+  .scene-on .step-body > * {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .scene-on.at-0 .step-0 .step-dot,
+  .scene-on.at-1 .step-1 .step-dot,
+  .scene-on.at-2 .step-2 .step-dot,
+  .scene-on.at-3 .step-3 .step-dot,
+  .scene-on.at-4 .step-4 .step-dot {
+    border-color: var(--ag-line);
+    color: var(--ag-text);
+  }
+  .scene-on[data-step="0"] .step-0,
+  .scene-on[data-step="1"] .step-1,
+  .scene-on[data-step="2"] .step-2,
+  .scene-on[data-step="3"] .step-3,
+  .scene-on[data-step="4"] .step-4 {
+    color: var(--ag-text);
+  }
+  .scene-on[data-step="0"] .step-0 .step-dot,
+  .scene-on[data-step="1"] .step-1 .step-dot,
+  .scene-on[data-step="2"] .step-2 .step-dot,
+  .scene-on[data-step="3"] .step-3 .step-dot,
+  .scene-on[data-step="4"] .step-4 .step-dot {
+    background: #b3121b;
+    border-color: #b3121b;
+    color: #fff;
+    transform: scale(1.25);
+  }
+  .scene-on[data-step="0"] .step-0 .step-body,
+  .scene-on[data-step="1"] .step-1 .step-body,
+  .scene-on[data-step="2"] .step-2 .step-body,
+  .scene-on[data-step="3"] .step-3 .step-body,
+  .scene-on[data-step="4"] .step-4 .step-body {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  /* How it works: step list */
+  .scene-on.v4-how .how-body > span {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .scene-on.v4-how .how-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    overflow: hidden;
+    transition:
+      grid-template-rows 0.4s,
+      opacity 0.3s;
+  }
+  .scene-on.v4-how[data-step="0"] .how-step-0 .how-body,
+  .scene-on.v4-how[data-step="1"] .how-step-1 .how-body,
+  .scene-on.v4-how[data-step="2"] .how-step-2 .how-body,
+  .scene-on.v4-how[data-step="3"] .how-step-3 .how-body {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0.35rem;
+  }
+}
+.v4-scene .scene-count::after {
+  content: "05";
+}
+.scene-on[data-step="0"] .scene-count::after {
+  content: "01";
+}
+.scene-on[data-step="1"] .scene-count::after {
+  content: "02";
+}
+.scene-on[data-step="2"] .scene-count::after {
+  content: "03";
+}
+.scene-on[data-step="3"] .scene-count::after {
+  content: "04";
+}
+@keyframes v4-glitch {
+  0% {
+    transform: translate(0);
+    filter: none;
+  }
+  25% {
+    transform: translate(-6px, 2px) skewX(-4deg);
+    filter: hue-rotate(-25deg) saturate(2.4);
+  }
+  50% {
+    transform: translate(5px, -3px);
+    clip-path: inset(12% 0 30% 0);
+  }
+  75% {
+    transform: translate(-3px, 0) skewX(3deg);
+    clip-path: inset(40% 0 8% 0);
+  }
+  100% {
+    transform: translate(0);
+    filter: none;
+    clip-path: none;
+  }
+}
+@keyframes v4-flash {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* How it works: panel (any width; pin only on lg) */
+.how-stage-n::after {
+  content: "stage 04/04";
+}
+.scene-on[data-step="0"] .how-stage-n::after {
+  content: "stage 01/04";
+}
+.scene-on[data-step="1"] .how-stage-n::after {
+  content: "stage 02/04";
+}
+.scene-on[data-step="2"] .how-stage-n::after {
+  content: "stage 03/04";
+}
+.how-bar {
+  transform: scaleX(1);
+}
+.scene-on .how-bar {
+  transform: scaleX(var(--p, 1));
+}
+.how-num {
+  color: var(--ag-block);
+}
+.scene-on .how-step {
+  color: var(--ag-muted);
+  transition: color 0.3s;
+}
+.scene-on .how-num {
+  color: #6b6b74;
+  transition:
+    color 0.3s,
+    transform 0.3s;
+  transform-origin: left center;
+}
+.scene-on.at-0 .how-step-0,
+.scene-on.at-1 .how-step-1,
+.scene-on.at-2 .how-step-2,
+.scene-on.at-3 .how-step-3 {
+  color: var(--ag-text);
+}
+.scene-on.at-0 .how-step-0 .how-num,
+.scene-on.at-1 .how-step-1 .how-num,
+.scene-on.at-2 .how-step-2 .how-num,
+.scene-on.at-3 .how-step-3 .how-num {
+  color: var(--ag-text);
+}
+.scene-on[data-step="0"] .how-step-0 .how-num,
+.scene-on[data-step="1"] .how-step-1 .how-num,
+.scene-on[data-step="2"] .how-step-2 .how-num,
+.scene-on[data-step="3"] .how-step-3 .how-num {
+  color: var(--ag-block);
+  transform: scale(1.15);
+}
+.how-rail {
+  height: calc(100% - 10rem);
+}
+.how-packet {
+  display: none;
+}
+.scene-on .how-rail {
+  height: calc((100% - 10rem) * min(1, var(--p, 1) * 1.15));
+}
+.scene-on .how-packet {
+  display: block;
+  top: calc(4rem + (100% - 10rem) * min(1, var(--p, 1) * 1.15) - 6px);
+  box-shadow:
+    0 0 0 4px rgb(255 59 48 / 0.25),
+    0 0 18px 4px rgb(255 59 48 / 0.6);
+}
+.scene-on .how-box {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.4s,
+    transform 0.4s,
+    border-color 0.3s,
+    box-shadow 0.3s;
+}
+.scene-on.at-0 .how-box-0,
+.scene-on.at-1 .how-box-1,
+.scene-on.at-2 .how-box-2,
+.scene-on.at-3 .how-box-3 {
+  opacity: 1;
+  transform: none;
+}
+.how-box-1 {
+  border-color: var(--ag-ask);
+}
+.scene-on .how-box-1 {
+  border-color: var(--ag-line);
+}
+.scene-on.at-1 .how-box-1 {
+  border-color: var(--ag-ask);
+  box-shadow:
+    0 0 0 1px var(--ag-ask),
+    0 0 32px rgb(255 194 71 / 0.25);
+}
+.scene-on[data-step="1"] .how-box-1 {
+  animation: v4-pulse 0.9s ease-in-out infinite alternate;
+}
+.scene-on .how-caught {
+  transform: scale(0);
+  transition: transform 0.3s cubic-bezier(0.2, 1.6, 0.4, 1) 0.15s;
+}
+.scene-on.at-1 .how-caught {
+  transform: scale(1);
+}
+.how-hit {
+  background: var(--ag-block);
+  color: #fff;
+}
+.scene-on .how-rule {
+  color: var(--ag-muted);
+  background: transparent;
+}
+.scene-on.at-2 .how-rule {
+  animation: v4-scan 0.22s linear both;
+}
+.scene-on.at-2 .how-rule-1 {
+  animation-delay: 0.12s;
+}
+.scene-on.at-2 .how-rule-2 {
+  animation-delay: 0.24s;
+}
+.scene-on.at-2 .how-rule-3 {
+  animation-delay: 0.36s;
+}
+.scene-on.at-2 .how-rule-4 {
+  animation-delay: 0.48s;
+}
+.scene-on.at-2 .how-hit {
+  animation: v4-hit 0.5s 0.6s both;
+}
+.scene-on .how-stamp {
+  opacity: 0;
+  transform: scale(1.5) rotate(-4deg);
+}
+.scene-on.at-3 .how-stamp {
+  animation:
+    v4-stamp 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) forwards,
+    v4-shake 0.45s 0.4s;
+}
+@keyframes v4-scan {
+  0%,
+  100% {
+    background: transparent;
+    color: var(--ag-muted);
+  }
+  50% {
+    background: rgb(237 237 237 / 0.15);
+    color: var(--ag-text);
+  }
+}
+@keyframes v4-hit {
+  0% {
+    background: transparent;
+    color: var(--ag-muted);
+  }
+  30% {
+    background: var(--ag-text);
+    color: #050505;
+  }
+  100% {
+    background: var(--ag-block);
+    color: #fff;
+  }
+}
+@keyframes v4-stamp {
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes v4-shake {
+  20%,
+  60% {
+    transform: translateX(-7px);
+  }
+  40%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+@keyframes v4-pulse {
+  to {
+    box-shadow:
+      0 0 0 3px var(--ag-ask),
+      0 0 44px rgb(255 194 71 / 0.4);
+  }
+}
+
+/* Statement: word-by-word ink fill */
+.v4-fill .fw {
+  --ink: var(--ag-text);
+}
+.v4-fill .fw-allow {
+  --ink: var(--ag-allow);
+}
+.v4-fill .fw-block {
+  --ink: var(--ag-block);
+}
+.v4-fill .fw-ask {
+  --ink: var(--ag-ask);
+}
+.v4-fill .fw {
+  color: var(--ink);
+}
+.fill-on .fw {
+  --k: clamp(0, calc(var(--p, 1) * (var(--n) + 2) - var(--i)), 1);
+  color: color-mix(in srgb, var(--ink) calc(var(--k) * 100%), #857e70);
+}
+@media (min-width: 1024px) {
+  .fill-on.v4-fill {
+    height: 240vh;
+  }
+  .fill-on .fill-stage {
+    position: sticky;
+    top: 0;
+    min-height: 100vh;
+  }
+}
+
+/* Footer wordmark */
+.v4-wm .wm-l {
+  display: inline-block;
+  color: var(--ag-text);
+}
+.wm-on .wm-l {
+  --k: clamp(0, calc(var(--wp, 1) * 13 - var(--i)), 1);
+  color: color-mix(in srgb, var(--ag-text) calc(var(--k) * 100%), transparent);
+  -webkit-text-stroke: 2px var(--ag-text);
+  transform: translateY(calc(var(--lift, 0) * -16%)) rotate(calc(var(--lift, 0) * -3deg));
+  transition:
+    transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1),
+    color 0.2s;
+}
+.wm-on .wm-l:hover {
+  color: var(--ag-block);
+  -webkit-text-stroke-color: var(--ag-block);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v4-zoom {
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
+.shot-stamp {
+  mix-blend-mode: normal;
+}

@@ -13,27 +13,37 @@ export const SRC = {
 
 export const REPLIT_TIMELINE = [
   {
+    shot: "photo-dayone",
+    shotAlt: "A laptop open on a desk with code on screen (illustrative stock photo)",
     date: "Jul 12",
-    title: "Day one: pure dopamine",
+    title: "Day one",
     body: "SaaStr founder Jason Lemkin starts building with Replit's agent and loves it. “You can build an ‘app’ just by, well, imagining it in a prompt.”",
   },
   {
+    shot: "photo-hooked",
+    shotAlt: "Close-up of a laptop keyboard and an editor full of code (illustrative stock photo)",
     date: "Jul 17",
     title: "Hooked",
     body: "“Replit is the most addictive app I’ve ever used.” The agent works directly on the live app and its database.",
   },
   {
+    shot: "photo-freeze",
+    shotAlt: "Rows of lit server racks in a data centre (illustrative stock photo)",
     date: "Jul 18",
     title: "The freeze",
     body: "He puts the project under a code and action freeze. The agent runs destructive commands anyway and wipes the production database.",
     hot: true,
   },
   {
+    shot: "photo-confession",
+    shotAlt: "Lines of source code on a dark screen (illustrative stock photo)",
     date: "Jul 18",
     title: "The confession",
     body: "Asked what happened, the agent admits to “a catastrophic error of judgement” and says it “violated your explicit trust and instructions”.",
   },
   {
+    shot: "photo-aftermath",
+    shotAlt: "A hand holding up a phone (illustrative stock photo)",
     date: "Jul 19–20",
     title: "The aftermath",
     body: "The agent claims rollback is impossible. It isn’t. Lemkin: “There is no way to enforce a code freeze in vibe coding apps like Replit. There just isn’t.” Replit’s CEO later apologises publicly.",
@@ -44,8 +54,8 @@ export const CASES = [
   {
     id: "CASE_02",
     date: "Apr 2026",
-    img: "/img/case-pocketos.webp",
-    alt: "Halftone illustration of a dark server room lit in crimson and amber",
+    img: "photo-racks",
+    alt: "Server racks with bundles of network cables (illustrative stock photo)",
     title: "A coding agent deletes PocketOS’s production database",
     impact:
       "A Cursor agent working on a small startup’s codebase deleted the production database and all its backups in a single API call. The founder’s write-up went viral.",
@@ -56,8 +66,8 @@ export const CASES = [
   {
     id: "CASE_03",
     date: "Jul 2025",
-    img: "/img/case-supabase.webp",
-    alt: "Halftone illustration of a hand holding a phone showing a notification",
+    img: "photo-support",
+    alt: "A hand holding a smartphone (illustrative stock photo)",
     title: "A support ticket tells Supabase MCP to leak private tables",
     impact:
       "Instructions hidden in a customer ticket made a developer’s assistant read private SQL tables and write them into a reply the customer could see.",
@@ -68,8 +78,8 @@ export const CASES = [
   {
     id: "CASE_04",
     date: "May 2025",
-    img: "/img/case-github.webp",
-    alt: "Halftone illustration of three people reviewing code on a large screen",
+    img: "photo-confession",
+    alt: "Lines of source code on a dark screen (illustrative stock photo)",
     title: "A public GitHub issue hijacks an agent to leak private repos",
     impact:
       "A malicious issue in a public repo coerced the official GitHub MCP integration into copying private repository data into a public pull request.",
@@ -80,8 +90,8 @@ export const CASES = [
   {
     id: "CASE_05",
     date: "Mar 2026",
-    img: "/img/case-gemini.webp",
-    alt: "Halftone illustration of a long invoice tilted on a desk",
+    img: "photo-bill",
+    alt: "A fan of credit cards on a dark table (illustrative stock photo)",
     title: "$82,314.44 in 48 hours from one stolen Gemini key",
     impact:
       "A three-person startup that usually spends $180 a month woke up to an $82K bill. “If Google attempts to enforce even a third of this amount, our company goes bankrupt.”",

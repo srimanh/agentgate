@@ -16,10 +16,14 @@ import { ScrollFx } from "@/components/landing/v2/ScrollFx";
 import { LiveChapter } from "@/components/landing/v2/Slots";
 import { Verdicts } from "@/components/landing/v2/Verdicts";
 import { WhyItHappens } from "@/components/landing/v2/WhyItHappens";
+import { Footer } from "@/components/landing/v4/Footer";
+import { Scenes } from "@/components/landing/v4/Scenes";
+import { Statement } from "@/components/landing/v4/Statement";
+import { Tear } from "@/components/landing/v4/Tear";
 import { BootScreen, GridBackground, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
 import { site } from "@/lib/site";
 
-const BOOT = ["agentgate v0.1", "loading policy… ok", "hook online ✓"];
+const BOOT = ["agentgate", "loading policy… ok", "hook online ✓"];
 
 function external(href: string) {
   return href.startsWith("http");
@@ -32,6 +36,7 @@ export default function Home() {
       <SmoothScroll />
       <ScrollFx />
       <Motion />
+      <Scenes />
       <GridBackground />
       <a
         href="#main"
@@ -51,13 +56,7 @@ export default function Home() {
               <span className="bg-ask" />
               <span className="bg-block" />
             </span>
-            <span>
-              {site.name}{" "}
-              <span className="font-mono text-[11px] font-normal tracking-label text-label">
-                {site.version}
-                <span className="max-sm:hidden"> · by {site.team}</span>
-              </span>
-            </span>
+            <span>{site.name}</span>
           </Link>
           <nav aria-label="Primary" className="hidden md:block">
             <ul className="flex items-center gap-7">
@@ -76,9 +75,9 @@ export default function Home() {
           </nav>
           <p className="ag-label hidden items-center gap-2 lg:flex">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse bg-allow" />
-            hook online · {site.version}
+            Open source · MIT
           </p>
-          <MobileMenu items={site.nav} meta={`${site.name} ${site.version} · ${site.coords}`} />
+          <MobileMenu items={site.nav} meta={`${site.name} · open source · MIT`} />
         </div>
       </header>
 
@@ -90,7 +89,7 @@ export default function Home() {
             className="relative mx-auto grid max-w-7xl gap-12 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:pt-20"
           >
             <div className="flex flex-col">
-              <SectionLabel index="01">Runtime firewall for AI agents</SectionLabel>
+              <SectionLabel index="01">A safety gate for AI coding agents</SectionLabel>
               <h1 className="mt-8 font-display text-[2.6rem] font-semibold leading-[0.98] tracking-tightest sm:text-6xl xl:text-7xl">
                 Your AI agent just tried to{" "}
                 <code className="whitespace-nowrap border-b-4 border-block font-mono text-[0.78em] font-bold tracking-tight text-block">
@@ -99,10 +98,11 @@ export default function Home() {
                 .
               </h1>
               <p className="mt-7 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
-                AgentGate checks every agent action before it runs:{" "}
-                <span className="text-allow">allow</span>,{" "}
-                <span className="text-ask">ask a human in Slack</span>, or{" "}
-                <span className="text-block">block</span>.
+                AI coding agents now run real commands on real systems. AgentGate checks every
+                action before it runs. Safe ones go through (
+                <span className="text-allow">allow</span>
+                ), risky ones <span className="text-ask">wait for a human in Slack</span>, dangerous
+                ones are <span className="text-block">blocked</span>.
               </p>
               <div className="mt-9 flex flex-wrap items-center gap-4">
                 <CopyCommand command={site.install} />
@@ -131,7 +131,7 @@ export default function Home() {
               href="#case-file"
               className="ag-label absolute bottom-5 left-1/2 hidden -translate-x-1/2 items-center gap-2 hover:text-text lg:flex"
             >
-              Read the incident report{" "}
+              What went wrong for real people{" "}
               <span aria-hidden className="ag-cue inline-block">
                 ↓
               </span>
@@ -141,99 +141,45 @@ export default function Home() {
 
         <Ticker items={site.incidents} />
 
-        <CaseFile />
-        <Evidence />
-        <WhyItHappens />
-
-        <section
-          aria-labelledby="how"
-          data-chapter="night"
-          className="ag-night border-t-2 border-text"
-        >
+        <Tear from="night" to="paper" />
+        <div data-zoom className="v4-zoom">
+          <CaseFile />
+          <Evidence />
+        </div>
+        <Tear from="paper" to="night" />
+        <div data-zoom className="v4-zoom">
+          <WhyItHappens />
+        </div>
+        <Tear from="night" to="paper" />
+        <div data-zoom className="v4-zoom">
+          <Statement />
+        </div>
+        <Tear from="paper" to="night" />
+        <section aria-labelledby="how" data-chapter="night" className="ag-night">
           <HowItWorks />
         </section>
-
-        <Verdicts />
-        <LiveChapter />
-        <HumanLoop />
-        <PolicyCode />
-        <Install />
+        <Tear from="night" to="paper" />
+        <div data-zoom className="v4-zoom">
+          <Verdicts />
+        </div>
+        <Tear from="paper" to="night" />
+        <div data-zoom className="v4-zoom">
+          <LiveChapter />
+        </div>
+        <Tear from="night" to="paper" />
+        <div data-zoom className="v4-zoom">
+          <HumanLoop />
+          <PolicyCode />
+        </div>
+        <Tear from="paper" to="night" />
+        <div data-zoom className="v4-zoom">
+          <Install />
+        </div>
+        <Tear from="night" to="paper" />
         <Manifesto />
       </main>
 
-      <footer className="border-t border-line bg-bg/80">
-        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-12 sm:px-8 md:grid-cols-[2fr_1fr]">
-          <nav aria-label="Footer index">
-            <p className="ag-label mb-5">Index</p>
-            <ol className="grid gap-x-10 gap-y-1 sm:grid-cols-2">
-              {[
-                { label: "Product", href: "#product" },
-                { label: "Case files", href: "#case-file" },
-                { label: "Playground", href: "#playground" },
-                { label: "Slack approvals", href: "#slack" },
-                { label: "Install", href: "#install" },
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "GitHub", href: site.repo },
-                { label: "Security policy", href: `${site.repo}/blob/main/SECURITY.md` },
-                { label: "Changelog", href: `${site.repo}/blob/main/CHANGELOG.md` },
-              ].map((l, i) => (
-                <li key={l.label} className="border-b border-line">
-                  <a
-                    href={l.href}
-                    className="group flex min-h-11 items-center gap-4 font-display text-xl tracking-tight hover:text-text"
-                  >
-                    <span className="font-mono text-xs text-label tabular-nums">
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <span className="transition-transform group-hover:translate-x-1">
-                      {l.label}
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-          <div className="flex flex-col justify-end gap-2 font-mono text-xs uppercase tracking-label text-label md:items-end">
-            <p>
-              {site.name} {site.version}
-            </p>
-            <p>{site.coords}</p>
-            <p>MIT licensed</p>
-          </div>
-        </div>
-        <div className="mx-auto max-w-7xl border-t border-line px-5 py-12 sm:px-8">
-          <p className="ag-label">Credits</p>
-          <p
-            data-split
-            className="mt-4 font-cond text-4xl font-bold uppercase leading-[0.95] sm:text-6xl lg:text-7xl"
-          >
-            Built by <span className="text-block">{site.team}</span>
-          </p>
-          <p className="mt-5 max-w-4xl font-display text-xl leading-snug text-text sm:text-2xl">
-            {site.members.map((m) => m.name).join(" · ")}, {site.event}
-          </p>
-          <ul className="mt-6 flex flex-wrap gap-3">
-            {site.members.map((m) => (
-              <li key={m.gh}>
-                <a
-                  href={`https://github.com/${m.gh}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-cursor="GITHUB"
-                  className="ag-label inline-flex min-h-11 items-center gap-2 border border-line px-3 text-text transition hover:-translate-y-0.5 hover:border-text active:translate-y-0"
-                >
-                  @{m.gh} ↗
-                </a>
-              </li>
-            ))}
-            <li>
-              <span className="ag-label inline-flex min-h-11 items-center px-3">
-                {site.name} {site.version}
-              </span>
-            </li>
-          </ul>
-        </div>
-      </footer>
+      <Footer />
     </>
   );
 }

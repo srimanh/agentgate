@@ -62,7 +62,7 @@ export function BootScreen({ lines, stepMs = 200 }: { lines: string[]; stepMs?: 
         <div className="w-full max-w-xl">
           <div className="flex justify-between">
             <span className="ag-label">arming gate</span>
-            <span className="ag-label text-text">v0.1</span>
+            <span className="ag-label text-text">ready</span>
           </div>
           <div className="mt-2 h-1 w-full bg-line">
             <div

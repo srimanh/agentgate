@@ -1,7 +1,7 @@
-import Image from "next/image";
 import { CASES } from "@/lib/incidents";
 import { CASE_STOPS } from "@/lib/landing-rules";
 import { Tilt } from "@/components/landing/v3/Tilt";
+import { PHOTO_NOTE, Photo } from "@/components/landing/v4/Photo";
 import { FileTag, Headline, PaperChapter } from "./Paper";
 
 /** Chapter 03 (paper): evidence board, one card per incident. */
@@ -18,8 +18,8 @@ export function Evidence() {
               Same pattern.
             </Headline>
             <p data-fx="rise" className="max-w-md text-lg leading-relaxed">
-              Different tools, different companies. Every time, an agent had the keys and nothing
-              stood between its decision and the damage.
+              Different tools, different companies. Every time, an AI agent had the keys to
+              something real, and nothing stood between its decision and the damage.
             </p>
           </div>
         </div>
@@ -37,14 +37,14 @@ export function Evidence() {
                 <span className="text-label">{c.date}</span>
               </p>
               <div data-fx="develop" className="ag-tilt-img relative overflow-hidden bg-[#1a0509]">
-                <Image
-                  src={c.img}
+                <Photo
+                  name={c.img}
                   alt={c.alt}
-                  width={600}
-                  height={400}
                   sizes="(min-width: 1024px) 300px, (min-width: 640px) 50vw, 100vw"
-                  className="aspect-[3/2] h-auto w-full object-cover"
                 />
+                <span className="ag-tag absolute bottom-0 left-0 bg-bg/90 px-2 py-0.5 text-[10px] text-label sm:text-[10px]">
+                  {PHOTO_NOTE}
+                </span>
               </div>
               <div className="flex flex-1 flex-col gap-4 p-5">
                 <h3 className="font-cond text-2xl font-bold uppercase leading-[1.02]">{c.title}</h3>
@@ -74,9 +74,9 @@ export function Evidence() {
           ))}
         </ul>
         <p className="ag-tag mt-4 text-label">
-          Stamp = the AgentGate rule id that blocks or pauses the action, under the condition
-          printed below it (verdicts checked against the engine). Images are illustrations, not
-          photographs of the incidents.
+          The stamp names the AgentGate rule that would block or pause that action, under the
+          condition printed below it (each one is checked against the real engine). Photos are
+          illustrative stock photos, not from the incidents (credits in the repo).
         </p>
       </div>
     </PaperChapter>
