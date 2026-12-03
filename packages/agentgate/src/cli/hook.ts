@@ -26,17 +26,27 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
  * Split a Claude Code MCP tool name `mcp__<server>__<tool>` into its parts.
  * Server names may themselves contain `__`, so configured production targets
  * are tried first (longest prefix wins, case-insensitive); otherwise the first
- * `__` after the prefix separates server from tool. Returns null for non-MCP tools.
+ * `__` after the prefix separates server from tool. Returns null for non-MCP or
+ * malformed names.
  */
 export function parseMcpName(
   name: string,
   targets: string[] = [],
 ): { server: string; tool: string } | null {
+  if (/\s/.test(name)) return null;
   const lower = name.toLowerCase();
   const hit = [...targets]
     .sort((x, y) => y.length - x.length)
-    .find((t) => lower.startsWith(`mcp__${t.toLowerCase()}__`) && name.length > t.length + 7);
-  if (hit) return { server: hit, tool: name.slice(hit.length + 7) };
+    .find((t) => {
+      const prefix = `mcp__${t.toLowerCase()}`;
+      return lower === prefix || lower.startsWith(`${prefix}__`);
+    });
+  if (hit !== undefined) {
+    const tool = name.slice(hit.length + 7);
+    return hit && tool ? { server: hit, tool } : null;
+  }
+  // With no configured match, a trailing separator leaves the tool ambiguous.
+  if (name.endsWith("__")) return null;
   const m = /^mcp__(.+?)__(.+)$/i.exec(name);
   return m ? { server: m[1], tool: m[2] } : null;
 }
@@ -177,11 +187,13 @@ export function evaluateHook(
     return { action: null, decision: failSafe("invalid tool arguments") };
   }
   // Cheap pre-check so an unguarded tool never needs the policy.
-  if (!/^mcp__/i.test(name) && !toAction(input)) return { action: null, decision: null };
+  const isMcp = /^mcp__/i.test(name);
+  if (!isMcp && !toAction(input)) return { action: null, decision: null };
   let action: Action | null = null;
   try {
     const policy = load();
     const r = resolve(input, policy.production_targets);
+    if (isMcp && !r.server) return { action: null, decision: failSafe("invalid MCP tool name") };
     action = r.action;
     if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
     const approvalTimeoutSeconds = policy.approval.timeout_seconds;
