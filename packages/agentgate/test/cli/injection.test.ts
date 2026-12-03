@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ it("flags hidden instruction text from WebFetch and GitHub MCP but not ordinary 
   expect(flag.mock.calls).toEqual([["fixture"], ["fixture"]]);
 });
 
-it("cleans up expired markers and limits active markers without discarding signals", () => {
+it("reuses bounded marker slots and ignores a stale lock from an interrupted observer", () => {
   const cwd = mkdtempSync(join(tmpdir(), "agentgate-observe-"));
   const dir = join(cwd, ".agentgate", "injection");
   try {
@@ -35,15 +35,15 @@ it("cleans up expired markers and limits active markers without discarding signa
     const oldFile = readdirSync(dir)[0];
     utimesSync(join(dir, oldFile), 1, 1);
     expect(sessionFlagged("old", cwd)).toBe(false);
-    for (let i = 0; i < MAX_SESSION_MARKERS; i++) markSession(`active-${i}`, cwd);
-    expect(readdirSync(dir)).not.toContain(oldFile);
-    expect(readdirSync(dir)).toHaveLength(MAX_SESSION_MARKERS);
+    writeFileSync(join(dir, ".update-lock"), "");
     expect(sessionFlagged("other", cwd)).toBe(false);
-    markSession("overflowed", cwd);
-    expect(readdirSync(dir)).toHaveLength(MAX_SESSION_MARKERS + 1);
+    for (let i = 0; i < MAX_SESSION_MARKERS * 2; i++) markSession(`active-${i}`, cwd);
+    expect(readdirSync(dir).filter((name) => name.startsWith("slot-")).length).toBeLessThanOrEqual(
+      MAX_SESSION_MARKERS,
+    );
+    expect(readdirSync(dir)).not.toContain("overflow");
     expect(sessionFlagged("active-0", cwd)).toBe(true);
-    expect(sessionFlagged("overflowed", cwd)).toBe(true);
-    expect(sessionFlagged("other", cwd)).toBe(true);
+    expect(sessionFlagged(`active-${MAX_SESSION_MARKERS * 2 - 1}`, cwd)).toBe(true);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

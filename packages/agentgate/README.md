@@ -3,12 +3,12 @@
 Runtime firewall for AI coding agents. Checks every action **before** it runs and decides **allow**, **ask** (human approval) or **block**.
 
 ```bash
-# From a local tarball (npm pack) or once published to npm
-npm install -D ./agentgate-0.1.0.tgz   # or: npx agentgate init
-npx --no-install agentgate init
+# Install the local tarball from this repository before running init.
+npm install -D ./agentgate-0.1.0.tgz
+./node_modules/.bin/agentgate init
 ```
 
-This creates `agentgate.yaml` (default rules) and registers a Claude Code `PreToolUse` hook (`npx agentgate hook`) in `.claude/settings.json` with an explicit `timeout` in seconds (`Math.ceil(approval.timeout_seconds) + 10`, `130` by default). Existing `.claude/settings.json` entries for `agentgate hook` are migrated idempotently when `timeout` is missing, invalid, or lower than the required value, while larger user-configured timeouts and unrelated hooks remain preserved. If `.claude/settings.json` or `agentgate.yaml` already exists with invalid JSON/YAML or an invalid `approval.timeout_seconds`, `init` exits non-zero without modifying files.
+This creates `agentgate.yaml` (default rules) and registers Claude Code hooks in `.claude/settings.json` using a persistently installed CLI. The `PreToolUse` hook has an explicit `timeout` in seconds (`Math.ceil(approval.timeout_seconds) + 10`, `130` by default). Existing `.claude/settings.json` entries for `agentgate hook` are migrated idempotently when `timeout` is missing, invalid, or lower than the required value, while larger user-configured timeouts and unrelated hooks remain preserved. If `.claude/settings.json` or `agentgate.yaml` already exists with invalid JSON/YAML or an invalid `approval.timeout_seconds`, `init` exits non-zero without modifying files.
 
 ### Verify locally without a Claude Code account
 

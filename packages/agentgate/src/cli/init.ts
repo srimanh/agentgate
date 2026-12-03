@@ -2,8 +2,18 @@
  * `agentgate init`: protect a repository in one command.
  * Idempotent: running it twice changes nothing.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  copyFileSync,
+} from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import { parse as parseShell } from "shell-quote";
 import { parseDocument } from "yaml";
 import { templatePath } from "../policy.js";
@@ -16,9 +26,31 @@ const OBSERVE_MATCHER = "WebFetch|mcp__github__.*";
 const OBSERVE_COMMAND = hookCommand("observe");
 
 function hookCommand(subcommand: "hook" | "observe"): string {
-  const local = '"${CLAUDE_PROJECT_DIR:-.}/node_modules/.bin/agentgate"';
-  return `if [ -x ${local} ]; then exec ${local} ${subcommand}; else exec agentgate ${subcommand}; fi`;
+  const local = "./node_modules/.bin/agentgate";
+  return `cd "\${CLAUDE_PROJECT_DIR:-.}" || exit 2; if [ -x ${local} ]; then exec ${local} ${subcommand}; elif command -v agentgate >/dev/null 2>&1; then exec agentgate ${subcommand}; else echo 'AgentGate executable missing; reinstall before continuing.' >&2; exit 2; fi`;
 }
+function hasInstalledCli(cwd: string): boolean {
+  return [
+    join(cwd, "node_modules", ".bin", "agentgate"),
+    ...(process.env.PATH ?? "")
+      .split(delimiter)
+      .filter(Boolean)
+      .map((dir) => resolve(cwd, dir, "agentgate")),
+  ].some((candidate) => {
+    try {
+      accessSync(candidate, constants.X_OK);
+      const isTemporary = (path: string) => /(?:^|[/\\])_npx(?:[/\\]|$)/.test(path);
+      return (
+        !isTemporary(candidate) &&
+        !isTemporary(realpathSync(candidate)) &&
+        statSync(candidate).isFile()
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 const RUNNER_FLAG_ALLOWLIST = new Set([
   "-y",
   "--yes",
@@ -240,6 +272,11 @@ export function runInit(cwd = process.cwd()): void {
   const hasYaml = existsSync(yamlPath);
   const approvalTimeoutSeconds = readApprovalTimeoutSeconds(hasYaml ? yamlPath : templatePath());
   const requiredTimeout = computeHookTimeoutSeconds(approvalTimeoutSeconds);
+  if (!hasInstalledCli(cwd)) {
+    throw new InitError(
+      "install AgentGate in this repo or on PATH before running init; a temporary runner install is not sufficient",
+    );
+  }
 
   if (!hasYaml) {
     copyFileSync(templatePath(), yamlPath);
@@ -258,6 +295,10 @@ export function runInit(cwd = process.cwd()): void {
     for (const hook of entry.hooks) {
       if (!isAgentGateCommandHook(hook)) continue;
       foundAgentGateHook = true;
+      if (hook.args === undefined && hook.command === "npx agentgate hook") {
+        hook.command = hookCommand("hook");
+        settingsChanged = true;
+      }
       if (!isValidHookTimeout(hook.timeout) || hook.timeout < requiredTimeout) {
         hook.timeout = requiredTimeout;
         settingsChanged = true;
