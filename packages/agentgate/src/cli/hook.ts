@@ -207,6 +207,9 @@ function unknownProdTool(server: string, policy: Policy): Decision | null {
   };
 }
 
+// Remote approval can turn an ask into allow. Opt in only recognized SQL asks.
+const REMOTE_SQL_ASK_RULES = new Set(["prod.approval", "sql.drop-index-prod"]);
+
 const failSafe = (why: string): Decision => ({
   decision: "ask",
   rule: "agentgate.error",
@@ -224,11 +227,9 @@ export async function runHook(
   if (!decision) return; // not a guarded tool: no output, Claude Code continues
 
   if (
-    action &&
+    action?.tool === "sql" &&
     decision.decision === "ask" &&
-    decision.rule !== "agentgate.error" &&
-    decision.rule !== "sql.unverified" &&
-    decision.rule !== "sql.unparsed" &&
+    REMOTE_SQL_ASK_RULES.has(decision.rule) &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.

@@ -866,6 +866,51 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     }
   });
 
+  const query = "mcp__prod-db__query";
+  const write = "ALTER TABLE fixture ADD COLUMN label text";
+  const dropIndex = "DROP INDEX fixture_idx";
+  const unparsed = "UNVERIFIED FIXTURE";
+  it.each([
+    [query, { sql: write }, "prod.approval", true],
+    [query, { sql: dropIndex }, "sql.drop-index-prod", true],
+    ["Bash", { command: `psql -h prod-db -c "${write}"` }, "prod.approval", false],
+    ["Bash", { command: `psql -h prod-db -c "${dropIndex}"` }, "sql.drop-index-prod", false],
+    ["Bash", { command: "psql -f fixture.sql" }, "sql.unverified", false],
+    [query, {}, "prod.unreadable-input", false],
+    [query, { sql: write, query: unparsed }, "sql.unparsed", false],
+    [query, { sql: unparsed, query: write }, "sql.unparsed", false],
+  ] as const)(
+    "routes %s %j (%s) to remote approval only when eligible",
+    async (tool_name, tool_input, rule, remote) => {
+      const cwd = process.cwd();
+      const resolveMock = vi.fn(async (_action: Action, decision: Decision) => ({
+        ...decision,
+        decision: "allow" as const,
+      }));
+      const reportMock = vi.fn().mockResolvedValue(undefined);
+      const out: string[] = [];
+      vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        out.push(String(chunk));
+        return true;
+      });
+      vi.spyOn(process.stdin, Symbol.asyncIterator).mockImplementation(async function* () {
+        yield JSON.stringify({ tool_name, tool_input });
+      });
+      try {
+        process.chdir(makeTempRepo());
+        await runHook(resolveMock, reportMock);
+      } finally {
+        process.chdir(cwd);
+      }
+      expect(resolveMock).toHaveBeenCalledTimes(remote ? 1 : 0);
+      expect(reportMock).toHaveBeenCalledTimes(remote ? 0 : 1);
+      expect(JSON.parse(out.join("")).hookSpecificOutput).toMatchObject({
+        permissionDecision: remote ? "allow" : "ask",
+        permissionDecisionReason: expect.stringContaining(`[${rule}]`),
+      });
+    },
+  );
+
   it("built CLI subprocess runs all 10 simulated PreToolUse end-to-end scenarios cleanly", async () => {
     let mode: "approve" | "deny" | "expire" | "always-pending" | "502-approve" | "500-fail" =
       "approve";
