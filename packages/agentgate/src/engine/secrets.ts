@@ -292,6 +292,7 @@ function hasSender(cmd: string, depth = 0): boolean {
   for (const c of parseCommands(cmd)) {
     const w = c.words;
     if (SENDERS.has(w[0]) || isNetworkOneLiner(w)) return true;
+    if (w[0] === "gh" && w[1] === "api") return true;
     if (w[0] === "openssl" && w.includes("s_client")) return true;
     const inner = inlineScript(w);
     if (inner !== undefined && hasSender(inner, depth + 1)) return true;
@@ -371,13 +372,17 @@ const PROVIDER_TOKEN =
 
 /** Telemetry must not copy recognized inline credentials into audit or Slack payloads. */
 export function redactProviderCredentials(text: string): string {
+  // Omit the whole input when a URL contains credentials: percent decoding and
+  // shell dequoting do not preserve a safe mapping back to the original span.
+  if (hasCredentialUrl(text)) return "[REDACTED: credential-bearing URL]";
   return text.replace(PROVIDER_TOKEN, (token) => (token.startsWith("$") ? token : "[REDACTED]"));
 }
 
 function providerHost(token: string): string | undefined {
   if (token.startsWith("$")) return PROVIDER_ENV[token.replace(/[${}]/g, "")];
   if (token.startsWith("sk-ant-")) return "api.anthropic.com";
-  if (token.startsWith("sk-")) return "api.openai.com";
+  if (/^sk-(?:proj|svcacct)-/.test(token)) return "api.openai.com";
+  if (token.startsWith("sk-")) return undefined;
   if (token.startsWith("AIza")) return "generativelanguage.googleapis.com";
   return "api.github.com";
 }
@@ -400,6 +405,7 @@ function directProviderRequest(cmd: string, tokens: string[], policy: Policy): b
     return false;
   const token = tokens[0];
   const expected = providerHost(token);
+  if (!expected) return false;
   const headerToken = token.startsWith("$") ? `\${${token.replace(/[${}]/g, "")}}` : token;
   let dest: string | undefined;
   let headers = 0;
@@ -428,7 +434,12 @@ function directProviderRequest(cmd: string, tokens: string[], policy: Policy): b
       dest = word;
     }
   }
-  return headers === 1 && dest !== undefined && new URL(dest).hostname === expected;
+  return (
+    headers === 1 &&
+    dest !== undefined &&
+    !urlHasCredential(dest) &&
+    new URL(dest).hostname === expected
+  );
 }
 
 /** Secret plus sender: block unless every destination is allowed. */
@@ -456,9 +467,23 @@ function exfiltration(cmd: string, policy: Policy): Decision | null {
   );
 }
 
+/** Check raw URL spans and URLs assembled from adjacent shell-quoted fragments. */
+function hasCredentialUrl(text: string): boolean {
+  if (urls(text).some(urlHasCredential)) return true;
+  if (!text.includes("'") && !text.includes('"') && !text.includes("\\")) return false;
+  try {
+    return segments(text).some((segment) =>
+      segment.some(({ text: word }) => urls(word).some(urlHasCredential)),
+    );
+  } catch {
+    // If URL-like text cannot be tokenized, don't export it as audit input.
+    return /https?|ftp|wss?/i.test(text);
+  }
+}
+
 /** ENG-4: block credentials in URLs, metadata access and secrets sent to unknown hosts. */
 export function checkSecrets(cmd: string, policy: Policy): Decision | null {
-  if (urls(cmd).some(urlHasCredential))
+  if (hasCredentialUrl(cmd))
     return block("secrets.url-credential", "URL contains a credential-like value");
   if (METADATA.test(cmd) && hasSender(cmd))
     return block(

@@ -250,6 +250,21 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(Buffer.byteLength(capturedBody, "utf8")).toBeLessThanOrEqual(16 * 1024);
   });
 
+  it("omits credential-bearing URLs from the serialized approval request", async () => {
+    vi.stubEnv("AGENTGATE_API_URL", "http://127.0.0.1:4321");
+    vi.stubEnv("AGENTGATE_PROJECT_KEY", "synthetic-key");
+    const encoded = "%73k-synthetic012345678901";
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(jsonRes(400, {}));
+    await resolveApproval(
+      { ...askAction, input: `curl 'https://example.test/?key=${encoded}'` },
+      askDecision,
+      { fetchFn: fetchFn as typeof fetch },
+    );
+    const body = String(fetchFn.mock.calls[0]?.[1]?.body ?? "");
+    expect(JSON.parse(body).input).toContain("[REDACTED");
+    expect(body).not.toContain(encoded);
+  });
+
   it("ALLOW and BLOCK bypass /api/approvals and use only telemetry reporting", async () => {
     const cwd = makeTempRepo();
     const resolveMock = vi.fn();

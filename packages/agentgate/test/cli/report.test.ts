@@ -228,6 +228,34 @@ describe("reporting and hook resilience (CLI-3)", () => {
     expect((seenBody?.input as string).length).toBe(4000);
   });
 
+  it("omits credential-bearing URLs from the serialized event", async () => {
+    const key = "sk-synthetic012345678901";
+    const encoded = key.replace(/^s/, "%73");
+    let body = "";
+    const { url } = await startServer((req, res) => {
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        res.writeHead(201).end();
+      });
+    });
+    process.env.AGENTGATE_API_URL = url;
+    await sendEvent(
+      { ...sampleAction, input: `curl 'https://example.test/?key=${encoded}'` },
+      {
+        decision: "block",
+        rule: "secrets.url-credential",
+        reason: "Credential in URL",
+        risk: "high",
+      },
+    );
+    expect(JSON.parse(body).input).toContain("[REDACTED");
+    expect(body).not.toContain(encoded);
+    expect(body).not.toContain(key);
+  });
+
   it("7-9. aborts a hanging server cleanly at the bounded reporting timeout", async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let reachedServer = false;
