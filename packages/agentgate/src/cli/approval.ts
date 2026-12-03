@@ -327,12 +327,16 @@ async function fetchBoundedText(
       res.type === "opaqueredirect" ||
       (res.status >= 300 && res.status < 400)
     ) {
-      await res.body?.cancel().catch(() => undefined);
+      void res.body?.cancel().catch(() => undefined);
       throw new RedirectResponseError(res.status);
     }
-    const text = await res.text();
     const retryAfter = res.headers?.get?.("retry-after") ?? null;
-    return { status: res.status, text, retryAfter };
+    // Decide known poll failures from headers, even if the error body stalls.
+    if (init.method === "GET" && res.status !== 200) {
+      void res.body?.cancel().catch(() => undefined);
+      return { status: res.status, text: "", retryAfter };
+    }
+    return { status: res.status, text: await res.text(), retryAfter };
   } finally {
     clearTimeout(timer);
   }

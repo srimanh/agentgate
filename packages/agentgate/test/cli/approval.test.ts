@@ -1623,6 +1623,37 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(errs.join("\n"), tc.label).not.toContain("SECRET_BODY");
     }
 
+    // Known auth errors must deny even when reading the body would fail.
+    for (const status of [401, 403]) {
+      const c = makeFakeClock();
+      const response = new Response("", { status });
+      const readBody = vi.spyOn(response, "text").mockRejectedValue(new TypeError("network error"));
+      const poll = vi.fn().mockResolvedValue(response);
+      const result = await resolveApproval(askAction, askDecision, {
+        policyTimeoutSeconds: 10,
+        now: c.now,
+        wallNow: c.wallNow,
+        sleep: c.sleep,
+        stderr: () => undefined,
+        fetchFn: (async (_url, init) =>
+          init?.method === "POST"
+            ? jsonRes(201, {
+                id: APPROVAL_ID,
+                eventId: EVENT_ID,
+                status: "pending",
+                expiresAt: new Date(c.wallNow() + 10_000).toISOString(),
+              })
+            : poll()) satisfies typeof fetch,
+      });
+      expect(result).toMatchObject({
+        decision: "block",
+        rule: "approval.error",
+        reason: expect.stringContaining(`HTTP ${status}`),
+      });
+      expect(poll).toHaveBeenCalledTimes(1);
+      expect(readBody).not.toHaveBeenCalled();
+    }
+
     // 3. runHook -> resolveApproval retry recovery & post-POST fail-closed DENY skip sendEvent (0 duplicate events)
     const cwd = makeTempRepo();
     const reportMock = vi.fn().mockResolvedValue(undefined);
