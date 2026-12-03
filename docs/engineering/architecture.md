@@ -42,7 +42,7 @@ Claude Code ──PreToolUse hook──► agentgate CLI ──► engine.decide
 - Because `approvals` has no `expires_at` column in `schema.sql`, changing `AGENTGATE_APPROVAL_TIMEOUT_SECONDS` alters the deadline for already-pending approvals.
 - Single shared `AGENTGATE_PROJECT_KEY` provides deployment-level auth (not multi-tenant isolation inside one server), and RLS enables public `SELECT` for the showcase dashboard.
 - `CLI-ASK` (Issue #31) must treat `/api/approvals` failures as approval-critical (fail safe to local `ask`, never swallow errors like best-effort `/api/events`).
-- Slack message replacement (`SLK-4`) happens on Slack button interactions via `response_url`; decisions made from the dashboard do not immediately edit the original Slack card.
+- Slack button interactions acknowledge the stored decision (including already-decided or expired clicks), then refresh the card via `response_url` in a bounded Next.js `after()` task (`SLK-4`). Dashboard decisions do not immediately edit the original Slack card.
 
 Dashboard tests: `npm test -w dashboard` (Vitest, `serverDb` mocked).
 

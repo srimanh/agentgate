@@ -12,6 +12,7 @@ import {
   isValidUuid,
   NO_STORE_HEADERS,
   type ApprovalAction,
+  type DecideApprovalResult,
 } from "@/lib/approvals";
 import { clean, MAX_SHORT } from "@/lib/events";
 
@@ -30,6 +31,7 @@ export interface ParsedSlackAction {
 }
 
 export interface SlackActionDeps {
+  afterResponse: (task: () => Promise<void>) => void;
   now?: () => number;
   fetch?: typeof fetch;
 }
@@ -320,7 +322,7 @@ export function parseSlackActionPayload(
 /** POST /api/slack/actions handler. */
 export async function handleSlackAction(
   req: Request,
-  deps: SlackActionDeps = {},
+  deps: SlackActionDeps,
 ): Promise<NextResponse> {
   const rawBody = await req.text();
   const nowFn = deps.now ?? Date.now;
@@ -337,57 +339,9 @@ export async function handleSlackAction(
 
   const { action, approvalId, decidedBy, responseUrl, originalCommand } = parsed.data;
 
+  let result: DecideApprovalResult;
   try {
-    const result = await decideApproval(approvalId, action, decidedBy, { now: nowFn });
-    if (!result.ok) {
-      if (result.reason === "expired") {
-        await postSlackReplacement(
-          responseUrl,
-          buildDecisionMessagePayload({
-            status: "expired",
-            decidedBy: null,
-            decidedAt: result.approval?.decided_at ?? null,
-            command: originalCommand,
-          }),
-          fetchFn,
-        );
-        return jsonError(409, "approval has expired");
-      }
-      if (result.reason === "already_decided") {
-        if (
-          result.approval &&
-          (result.approval.status === "approved" || result.approval.status === "denied")
-        ) {
-          await postSlackReplacement(
-            responseUrl,
-            buildDecisionMessagePayload({
-              status: result.approval.status,
-              decidedBy: result.approval.decided_by,
-              decidedAt: result.approval.decided_at,
-              command: originalCommand,
-            }),
-            fetchFn,
-          );
-        }
-        return jsonError(409, "approval already decided or expired");
-      }
-      if (result.reason === "not_found") return jsonError(404, "approval not found");
-      return jsonError(400, "invalid approval request");
-    }
-
-    const finalStatus = result.approval.status === "denied" ? "denied" : "approved";
-    await postSlackReplacement(
-      responseUrl,
-      buildDecisionMessagePayload({
-        status: finalStatus,
-        decidedBy: result.approval.decided_by ?? decidedBy,
-        decidedAt: result.approval.decided_at ?? new Date(nowFn()).toISOString(),
-        command: originalCommand,
-      }),
-      fetchFn,
-    );
-
-    return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE_HEADERS });
+    result = await decideApproval(approvalId, action, decidedBy, { now: nowFn });
   } catch (e) {
     console.error(
       "[api/slack/actions] action handling failed:",
@@ -395,4 +349,35 @@ export async function handleSlackAction(
     );
     return jsonError(500, "failed to process slack action");
   }
+
+  if (!result.ok && result.reason !== "expired" && result.reason !== "already_decided") {
+    if (result.reason === "not_found") return jsonError(404, "approval not found");
+    return jsonError(400, "invalid approval request");
+  }
+
+  // A stale click is safe to acknowledge. Refresh it with persisted state, never
+  // with the stale click's action or actor. The ACK does not wait for Slack's webhook.
+  const approval = result.approval;
+  if (responseUrl && approval && approval.status !== "pending") {
+    const { status, decided_by: actor, decided_at: decidedAt } = approval;
+    try {
+      deps.afterResponse(() =>
+        postSlackReplacement(
+          responseUrl,
+          buildDecisionMessagePayload({
+            status,
+            decidedBy: actor,
+            decidedAt,
+            command: originalCommand,
+          }),
+          fetchFn,
+        ),
+      );
+    } catch {
+      // A scheduler failure must not turn a completed decision into a failed click.
+      console.error("[api/slack/actions] could not schedule Slack message update");
+    }
+  }
+
+  return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE_HEADERS });
 }
