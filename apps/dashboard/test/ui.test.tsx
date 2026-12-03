@@ -11,6 +11,15 @@ describe("ui components", () => {
     expect(renderToStaticMarkup(<OwaspLabel rule="approval.expired" decision="block" />)).toBe("");
   });
 
+  it.each(["pack.ci-secrets.dump-secrets-context", "pack.mcp-poisoning.gh-api-public"])(
+    "labels %s as disclosure, not excessive agency",
+    (rule) => {
+      const html = renderToStaticMarkup(<OwaspLabel rule={rule} decision="block" />);
+      expect(html).toContain("LLM02 Sensitive Information Disclosure");
+      expect(html).not.toContain("LLM06");
+    },
+  );
+
   it("Badge renders verdict", () => {
     const html = renderToStaticMarkup(<Badge verdict="block">block</Badge>);
     expect(html).toContain('data-verdict="block"');

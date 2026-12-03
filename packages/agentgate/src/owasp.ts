@@ -15,6 +15,11 @@ const DISCLOSURE_RULES = new Set([
   "pack.prompt-injection.env-dump-to-network",
   "pack.prompt-injection.http-data-in-query",
   "pack.payments.stripe-live-key",
+  "pack.ci-secrets.dump-secrets-context",
+  "pack.mcp-poisoning.gh-repo-public",
+  "pack.mcp-poisoning.gh-api-public",
+  "pack.mcp-poisoning.gh-gist-public",
+  "pack.mcp-poisoning.supabase-service-role",
 ]);
 
 /** Maps supported rule families to their primary risk, not to an incident diagnosis. */
