@@ -74,10 +74,12 @@ Block Kit message to `SLACK_CHANNEL_ID`:
 
 ## 5. Hook behaviour (CLI-ASK)
 
-- On `ask` and `AGENTGATE_API_URL` set: `POST`, then poll `GET` every 1 s until not `pending`.
-- Transient `GET` poll failures (request timeouts, genuine network errors, HTTP `408`/`429`/`500`/`502`/`503`/`504`) keep retrying with bounded backoff (honoring valid `Retry-After` on `429`) until the original approval deadline, never returning premature local `ask`; backoff resets on any valid `200` `pending` response.
-- `approved` -> allow; `denied` or `expired` (including deadline expiration after transient `GET` failures or late approvals) -> deny with reason.
-- Initial `POST` unreachable/failure falls back to Claude Code's local `ask` (never retried, never allow); non-transient post-`POST` `GET` failures (auth, redirects, malformed payloads) log stderr diagnostics without retrying.
+- On `ask` and `AGENTGATE_API_URL` set: one `POST /api/approvals` (never retried automatically, even on HTTP `502`, where a valid retained approval ID is polled directly), then sequential `GET /api/approvals/:id` every `1 s` until decided or expired.
+- Initial `POST` unreachable/failure falls back to Claude Code's local `ask` (`permissionDecision: "ask"`, never `allow`) while logging a sanitized `stderr` diagnostic.
+- Once a valid remote approval ID has been established (`201`, or `502` with retained pending payload), polling **never downgrades to local `ask`**:
+  - Transient `GET` failures (request timeouts, genuine network errors, HTTP `408`/`429`/`500`/`502`/`503`/`504`) keep retrying sequentially with bounded backoff (`<= 4 s`, honoring valid `Retry-After` on `429`) clamped to the original monotonic/server deadline; backoff resets on any valid `200` `pending` response.
+  - Non-retryable `GET` failures (HTTP `401`/`403`, unexpected `3xx` redirects with `redirect: "manual"`, invalid JSON or schema, mismatched approval ID, unsupported status, other non-retryable HTTP/runtime errors) **fail closed** immediately and return `deny` (`rule: "approval.error"`) with a sanitized reason.
+  - Terminal states: `approved` before deadline -> `allow` (`approval.approved`); `denied` -> `deny` (`approval.denied`); `expired`, deadline expiration, or late approval -> `deny` (`approval.expired`).
 
 ## Mocking
 
