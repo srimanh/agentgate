@@ -229,7 +229,9 @@ function inlineInterpreterReason(words: string[]): string | undefined {
   const [name, ...args] = words;
   const python = /^python(?:\d+(?:\.\d+)*)?$/.test(name);
   if (!python && name !== "node") return undefined;
-  const flag = python ? /^-c(.*)$/s : /^(?:-e|-p|--eval|--print)(?:=(.*))?$/s;
+  const flag = python
+    ? /^-[bBdEiIOPqRsSuvx]*c(.*)$/s
+    : /^(?:-(?:i?e|i?pe?)|--(?:eval|print)(?:=(.*))?)$/s;
   const unclear = `Could not classify inline ${name} invocation`;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -248,7 +250,7 @@ function inlineInterpreterReason(words: string[]): string | undefined {
       else if (arg === "-m") break;
       else if (
         !/^(?:-[bBdEiIOPqRsSuvx]+|-[WX].+)$/.test(arg) &&
-        args.slice(i + 1).some((a) => flag.test(a))
+        (/^-[^-]*c/.test(arg) || args.slice(i + 1).some((a) => flag.test(a)))
       )
         return unclear;
       continue;
@@ -256,7 +258,10 @@ function inlineInterpreterReason(words: string[]): string | undefined {
     const option = arg.split("=", 1)[0];
     if (NODE_VALUE_OPTIONS.has(option)) {
       if (arg === option) i++;
-    } else if (!NODE_SWITCHES.has(arg) && !args.slice(i + 1).every((a) => !flag.test(a))) {
+    } else if (
+      !NODE_SWITCHES.has(arg) &&
+      (/^-[^-]*[ep]/.test(arg) || args.slice(i + 1).some((a) => flag.test(a)))
+    ) {
       // Unknown arity: a following operand may be an option value, not a script.
       return unclear;
     }
