@@ -7,6 +7,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { clean, MAX_SHORT, parseEvent, type EventRow } from "@/lib/events";
+import { sendApproval } from "@/lib/slack";
 import { serverDb } from "@/lib/supabase";
 
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -133,21 +134,24 @@ export function parseApprovalRequest(body: unknown, project: string) {
 }
 
 /**
- * Minimal integration seam for SLK-1 (`apps/dashboard/lib/slack.ts`).
- * While Slack is unconfigured (no bot token / channel), warns without claiming
- * delivery; if Slack credentials are set without SLK-1 wired yet, fails with
- * an explicit error (triggering HTTP 502) instead of faking success.
+ * Deliver the approval prompt to Slack via SLK-1 (`sendApproval`).
+ * When Slack token or channel is missing, warns and returns so local/unconfigured
+ * setups keep working; when configured and Slack fails, throws so the route returns
+ * HTTP 502 while keeping the pending approval row pollable.
  */
-export const defaultNotifyApproval: ApprovalNotifier = async (_event, approvalId) => {
+export const defaultNotifyApproval: ApprovalNotifier = async (event, approvalId) => {
   const hasToken = Boolean(process.env.SLACK_BOT_TOKEN);
   const hasChannel = Boolean(process.env.SLACK_CHANNEL_ID);
-  if (!hasToken && !hasChannel) {
+  if (!hasToken || !hasChannel) {
     console.warn(
-      `[api/approvals] Slack notification skipped for ${approvalId}: SLK-1 unconfigured`,
+      `[api/approvals] Slack notification skipped for ${approvalId}: Slack unconfigured`,
     );
     return;
   }
-  throw new Error("Slack integration (SLK-1) not yet connected");
+  const r = await sendApproval(event, approvalId);
+  if (!r.ok) {
+    throw new Error(r.error ?? "slack post failed");
+  }
 };
 
 function toStatusPayload(row: ApprovalRecord) {
