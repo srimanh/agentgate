@@ -121,6 +121,50 @@ describe("Policy errors (ENG-6)", () => {
 });
 
 describe("Policy hardening (review follow-ups)", () => {
+  it.each([
+    ["extra", (y: string) => `${y}\nextra: true\n`],
+    [
+      "approval.timeout_second",
+      (y: string) => y.replace("approval:", "approval:\n  timeout_second: 120"),
+    ],
+    ["rules.sqll", (y: string) => y.replace("rules:", "rules:\n  sqll: {}")],
+    [
+      "rules.sql.block_dorp",
+      (y: string) =>
+        y.replace("    block_drop: true", "    block_drop: true\n    block_dorp: true"),
+    ],
+    ["rules.shell.bloc", (y: string) => y.replace("  shell:", "  shell:\n    bloc: []")],
+    [
+      "rules.secrets.alowed_domains",
+      (y: string) => y.replace("  secrets:", "  secrets:\n    alowed_domains: []"),
+    ],
+    [
+      "rules.budget.max_repeat",
+      (y: string) => y.replace("  budget:", "  budget:\n    max_repeat: 20"),
+    ],
+  ] as const)("rejects unknown key %s with source position", (path, edit) => {
+    const e = loadError(fixture(edit));
+    expect(e).toBeInstanceOf(PolicyError);
+    expect(e.path).toBe(path);
+    expect(e.detail).toBe("is an unknown key");
+    expect(e.line).toBeGreaterThan(0);
+  });
+
+  it("enforces the repeat limit boundary", () => {
+    const valid = structuredClone(policy);
+    valid.rules.budget.max_repeats = 1000;
+    expect(validatePolicy(valid).rules.budget.max_repeats).toBe(1000);
+    valid.rules.budget.max_repeats = 1001;
+    expect(() => validatePolicy(valid)).toThrow(/rules\.budget\.max_repeats.*1000/);
+  });
+
+  it("warns on an empty block list without rejecting the config", () => {
+    const warnings: string[] = [];
+    const dir = fixture((y) => y.replace(/ {4}block:\n(?:[ ]{6,}-.*\n)+/, "    block: []\n"));
+    const loaded = loadPolicy(dir, (msg) => warnings.push(msg));
+    expect(loaded.rules.shell.block).toEqual([]);
+    expect(warnings).toEqual([expect.stringMatching(/rules\.shell\.block.*empty/)]);
+  });
   it("rejects non-finite timeout", async () => {
     const { validatePolicy } = await import("../src/policy.js");
     for (const t of [Number.NaN, Number.POSITIVE_INFINITY]) {
