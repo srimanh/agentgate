@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { InitError, runInit } from "./init.js";
 import { runHook } from "./hook.js";
+import { runObserve } from "./observe.js";
 import { runExplain } from "./explain.js";
 import { decide } from "../engine/index.js";
 import { loadPolicy, PolicyError } from "../policy.js";
@@ -14,7 +15,9 @@ async function main() {
     case "init":
       return runInit();
     case "hook":
-      return runHook();
+      return runHook(undefined, undefined, args[0] === "--launcher-v1");
+    case "observe":
+      return runObserve();
     case "test": {
       // CLI-5: agentgate test [--sql|--shell] "<input>"
       const tool: Tool = args[0] === "--sql" ? "sql" : "shell";
@@ -38,7 +41,7 @@ async function main() {
       process.exitCode = 1;
       return;
     default:
-      console.log("Usage: agentgate <init|hook|test|explain|packs|proxy>");
+      console.log("Usage: agentgate <init|hook|observe|test|explain|packs|proxy>");
   }
 }
 main().catch((e) => {

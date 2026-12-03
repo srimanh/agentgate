@@ -69,6 +69,20 @@ describe("Production targets from MCP server names (ENG-5)", () => {
     ));
   it("unknown tool on a non-production server returns no decision", () =>
     expect(decideMcp("mcp__docs__search", {})).toBeNull());
+  it.each([
+    "mcp__",
+    "mcp__docs",
+    "mcp__docs__",
+    "mcp__docs__sub__",
+    "MCP__MAIN__DB",
+    "MCP__MAIN__DB ",
+    "MCP__MAIN__DB__",
+    "MCP__MAIN__DB__   ",
+  ])("asks locally when an MCP name has no tool: %j", (name) => {
+    const result = evaluateHook(mcp(name, { sql: "SELECT 1" }), prodPolicy(["main", "main__db"]));
+    expect(result.action).toBeNull();
+    expect(result.decision).toMatchObject({ decision: "ask", rule: "agentgate.error" });
+  });
   it("matches server names case-insensitively", () =>
     expect(decideMcp("mcp__MAIN-DB__Query", { query: "UPDATE t SET a=1 WHERE id=1" })?.rule).toBe(
       "prod.approval",

@@ -11,6 +11,7 @@ import { isProductionTarget } from "../engine/targets.js";
 import { loadPolicy } from "../policy.js";
 import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
 import { sendEvent } from "./report.js";
+import { sessionFlagged } from "./observe.js";
 
 /** Shape Claude Code sends to PreToolUse hooks on stdin. */
 export interface HookInput {
@@ -25,17 +26,27 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
  * Split a Claude Code MCP tool name `mcp__<server>__<tool>` into its parts.
  * Server names may themselves contain `__`, so configured production targets
  * are tried first (longest prefix wins, case-insensitive); otherwise the first
- * `__` after the prefix separates server from tool. Returns null for non-MCP tools.
+ * `__` after the prefix separates server from tool. Returns null for non-MCP or
+ * malformed names.
  */
 export function parseMcpName(
   name: string,
   targets: string[] = [],
 ): { server: string; tool: string } | null {
+  if (/\s/.test(name)) return null;
   const lower = name.toLowerCase();
   const hit = [...targets]
     .sort((x, y) => y.length - x.length)
-    .find((t) => lower.startsWith(`mcp__${t.toLowerCase()}__`) && name.length > t.length + 7);
-  if (hit) return { server: hit, tool: name.slice(hit.length + 7) };
+    .find((t) => {
+      const prefix = `mcp__${t.toLowerCase()}`;
+      return lower === prefix || lower.startsWith(`${prefix}__`);
+    });
+  if (hit !== undefined) {
+    const tool = name.slice(hit.length + 7);
+    return hit && tool ? { server: hit, tool } : null;
+  }
+  // With no configured match, a trailing separator leaves the tool ambiguous.
+  if (name.endsWith("__")) return null;
   const m = /^mcp__(.+?)__(.+)$/i.exec(name);
   return m ? { server: m[1], tool: m[2] } : null;
 }
@@ -143,27 +154,77 @@ export function toHookOutput(d: Decision) {
 export function evaluateHook(
   raw: string,
   load = loadPolicy,
+  flagged?: (session: string) => boolean,
 ): { action: Action | null; decision: Decision | null; approvalTimeoutSeconds?: number } {
   let input: HookInput;
   try {
-    input = JSON.parse(raw || "{}") as HookInput;
+    input = JSON.parse(raw) as HookInput;
   } catch {
     return { action: null, decision: failSafe("could not parse hook input") };
   }
-  const name = input.tool_name ?? "";
+  if (
+    !input ||
+    typeof input.tool_name !== "string" ||
+    !input.tool_name.trim() ||
+    (input.session_id !== undefined && typeof input.session_id !== "string") ||
+    (input.tool_input !== undefined &&
+      (!input.tool_input ||
+        typeof input.tool_input !== "object" ||
+        Array.isArray(input.tool_input)))
+  ) {
+    return { action: null, decision: failSafe("invalid hook input") };
+  }
+  const name = input.tool_name;
+  const requiredField =
+    name === "Bash"
+      ? "command"
+      : name === "WebFetch"
+        ? "url"
+        : name === "Write" || name === "Edit"
+          ? "file_path"
+          : undefined;
+  if (requiredField && !str(input.tool_input?.[requiredField]).trim()) {
+    return { action: null, decision: failSafe("invalid tool arguments") };
+  }
   // Cheap pre-check so an unguarded tool never needs the policy.
-  if (!/^mcp__/i.test(name) && !toAction(input)) return { action: null, decision: null };
+  const isMcp = /^mcp__/i.test(name);
+  if (!isMcp && !toAction(input)) return { action: null, decision: null };
   let action: Action | null = null;
   try {
     const policy = load();
     const r = resolve(input, policy.production_targets);
+    if (isMcp && !r.server) return { action: null, decision: failSafe("invalid MCP tool name") };
     action = r.action;
     if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
     const approvalTimeoutSeconds = policy.approval.timeout_seconds;
-    if (action.tool === "sql") {
-      return { action, decision: decideSql(action, input, policy), approvalTimeoutSeconds };
+    const decision =
+      action.tool === "sql" ? decideSql(action, input, policy) : decide(action, policy);
+    if (decision.decision === "block" || !input.session_id || !flagged) {
+      return { action, decision, approvalTimeoutSeconds };
     }
-    return { action, decision: decide(action, policy), approvalTimeoutSeconds };
+    let risk = false;
+    try {
+      risk = flagged(action.sessionId);
+    } catch {
+      return {
+        action,
+        decision: failSafe("could not verify session risk"),
+        approvalTimeoutSeconds,
+      };
+    }
+    return {
+      action,
+      decision: risk
+        ? {
+            decision: "ask",
+            rule: "injection.session-risk",
+            reason:
+              "Recent web or GitHub content contained instruction-like text. Review this action before allowing it.",
+            risk: "medium",
+          }
+        : decision,
+      approvalTimeoutSeconds,
+    };
   } catch (e) {
     return { action, decision: failSafe((e as Error).message) };
   }
@@ -213,16 +274,25 @@ const failSafe = (why: string): Decision => ({
 export async function runHook(
   resolveRemoteApproval: typeof resolveApproval = resolveApproval,
   reportEvent: typeof sendEvent = sendEvent,
+  launcherProtocol = false,
 ): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
-  if (!decision) return; // not a guarded tool: no output, Claude Code continues
+  const { action, decision, approvalTimeoutSeconds } = evaluateHook(
+    raw,
+    loadPolicy,
+    sessionFlagged,
+  );
+  if (!decision) {
+    if (launcherProtocol) process.stdout.write("AGENTGATE_NO_DECISION_V1");
+    return;
+  }
 
   if (
     action &&
     decision.decision === "ask" &&
     decision.rule !== "agentgate.error" &&
+    decision.rule !== "injection.session-risk" &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.

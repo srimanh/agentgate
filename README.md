@@ -43,13 +43,16 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 ## Quick start
 
 ```bash
-# Once published to npm, or after installing the local tarball (npm install ./agentgate-0.1.0.tgz)
-npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
-npx agentgate test --sql "DROP TABLE users"
+# Install a tarball built from this repository into your project first.
+npm install -D /path/to/agentgate-0.1.0.tgz
+./node_modules/.bin/agentgate init
+./node_modules/.bin/agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json`. Everyone who pulls the repo is protected.
+Commit `agentgate.yaml` and `.claude/settings.json`. Add `.agentgate/` to `.gitignore` for local hook state. New hooks run from Claude Code's project root and use a repo-local or PATH-installed executable. They do not download packages at runtime.
+
+The PostToolUse observer scans bounded WebFetch and `mcp__github__*` output for instruction-like text. It can raise an otherwise allowed guarded action to ASK for one hour. It never downgrades a block or stores response text. State uses 256 reusable timestamp slots; if two sessions share a slot, both can be asked for approval. The observer does not inspect other MCP servers, unguarded tools, or all injection forms.
 
 ### Verify the hook locally (no Claude Code account required)
 

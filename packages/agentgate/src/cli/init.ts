@@ -2,14 +2,97 @@
  * `agentgate init`: protect a repository in one command.
  * Idempotent: running it twice changes nothing.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  copyFileSync,
+} from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import { parse as parseShell } from "shell-quote";
 import { parseDocument } from "yaml";
 import { templatePath } from "../policy.js";
 import { DEFAULT_APPROVAL_TIMEOUT_SECONDS } from "./approval.js";
 
+type HookSubcommand = "hook" | "observe";
+
 const HOOK_TIMEOUT_MARGIN_SECONDS = 10;
+const OBSERVE_MATCHER = "WebFetch|mcp__github__.*";
+const PROJECT_DIR = '"${CLAUDE_PROJECT_DIR:-.}"';
+const LOCAL_CLI = "./node_modules/.bin/agentgate";
+const MISSING_CLI = "AgentGate executable missing; reinstall before continuing.";
+
+// Historical wrappers are matched exactly so custom commands aren't rewritten.
+function legacyUnrootedCommand(subcommand: HookSubcommand): string {
+  const local = '"${CLAUDE_PROJECT_DIR:-.}/node_modules/.bin/agentgate"';
+  return `if [ -x ${local} ]; then exec ${local} ${subcommand}; else exec agentgate ${subcommand}; fi`;
+}
+
+function rootedExecCommand(subcommand: HookSubcommand): string {
+  return `cd ${PROJECT_DIR} || exit 2; if [ -x ${LOCAL_CLI} ]; then exec ${LOCAL_CLI} ${subcommand}; elif command -v agentgate >/dev/null 2>&1; then exec agentgate ${subcommand}; else echo '${MISSING_CLI}' >&2; exit 2; fi`;
+}
+
+const LEGACY_PRE_TOOL_USE_COMMAND = [
+  `agentgate_block() { printf '%s\\n' "$1" >&2; exit 2; }`,
+  `CDPATH= cd ${PROJECT_DIR} >/dev/null || agentgate_block 'AgentGate could not enter the project directory.'`,
+  `if [ -x ${LOCAL_CLI} ]; then agentgate_cli=${LOCAL_CLI}; elif command -v agentgate >/dev/null 2>&1; then agentgate_cli=agentgate; else agentgate_block '${MISSING_CLI}'; fi`,
+  `if agentgate_output=$(exec "$agentgate_cli" hook); then printf '%s' "$agentgate_output"; else agentgate_block 'AgentGate hook failed; repair the installation before continuing.'; fi`,
+].join("\n");
+// Claude treats exit 2 as blocking. A successful subprocess must return either
+// the explicit no-op marker or a valid Claude PreToolUse decision.
+const VALIDATE_HOOK_OUTPUT = [
+  'const output = require("node:fs").readFileSync(0, "utf8");',
+  'if (output === "AGENTGATE_NO_DECISION_V1") process.exit(0);',
+  "try {",
+  "const {hookSpecificOutput: h} = JSON.parse(output);",
+  'if (h.hookEventName !== "PreToolUse" || !["allow", "ask", "deny"].includes(h.permissionDecision) || typeof h.permissionDecisionReason !== "string") process.exit(1);',
+  "process.stdout.write(JSON.stringify({hookSpecificOutput: {hookEventName: h.hookEventName, permissionDecision: h.permissionDecision, permissionDecisionReason: h.permissionDecisionReason}}));",
+  "} catch { process.exit(1); }",
+].join(" ");
+const PRE_TOOL_USE_COMMAND = [
+  ...LEGACY_PRE_TOOL_USE_COMMAND.split("\n").slice(0, 3),
+  `agentgate_output=$(exec "$agentgate_cli" hook --launcher-v1) || agentgate_block 'AgentGate hook failed; repair the installation before continuing.'`,
+  `printf '%s' "$agentgate_output" | node -e '${VALIDATE_HOOK_OUTPUT}' || agentgate_block 'AgentGate hook returned invalid output; repair the installation before continuing.'`,
+].join("\n");
+const OBSERVE_COMMAND = rootedExecCommand("observe");
+const GENERATED_COMMANDS: Record<HookSubcommand, ReadonlySet<string>> = {
+  hook: new Set([
+    "npx agentgate hook",
+    legacyUnrootedCommand("hook"),
+    rootedExecCommand("hook"),
+    LEGACY_PRE_TOOL_USE_COMMAND,
+    PRE_TOOL_USE_COMMAND,
+  ]),
+  observe: new Set(["agentgate observe", legacyUnrootedCommand("observe"), OBSERVE_COMMAND]),
+};
+
+function hasInstalledCli(cwd: string): boolean {
+  return [
+    join(cwd, "node_modules", ".bin", "agentgate"),
+    ...(process.env.PATH ?? "")
+      .split(delimiter)
+      .filter(Boolean)
+      .map((dir) => resolve(cwd, dir, "agentgate")),
+  ].some((candidate) => {
+    try {
+      accessSync(candidate, constants.X_OK);
+      const isTemporary = (path: string) => /(?:^|[/\\])_npx(?:[/\\]|$)/.test(path);
+      return (
+        !isTemporary(candidate) &&
+        !isTemporary(realpathSync(candidate)) &&
+        statSync(candidate).isFile()
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 const RUNNER_FLAG_ALLOWLIST = new Set([
   "-y",
   "--yes",
@@ -40,19 +123,22 @@ function cliBasename(token: string): string {
   return base.replace(/\.(cmd|exe|bat)$/i, "").toLowerCase();
 }
 
-function isAgentGateSegment(tokens: string[]): boolean {
+function isAgentGateSegment(tokens: string[], subcommand: HookSubcommand): boolean {
   let i = 0;
   // Skip leading inline environment variable assignments (e.g. AGENTGATE_PROJECT=x npx ...).
   while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=.*/.test(tokens[i]!)) {
     i++;
   }
+  if (tokens[i] === "exec") i++;
   const cmd = tokens[i];
   if (!cmd) return false;
   const bin = cliBasename(cmd);
-  const isHookAt = (idx: number) =>
-    Boolean(tokens[idx] && cliBasename(tokens[idx]!) === "agentgate" && tokens[idx + 1] === "hook");
+  const isInvocationAt = (idx: number) =>
+    Boolean(
+      tokens[idx] && cliBasename(tokens[idx]!) === "agentgate" && tokens[idx + 1] === subcommand,
+    );
 
-  if (bin === "agentgate") return tokens[i + 1] === "hook";
+  if (bin === "agentgate") return tokens[i + 1] === subcommand;
   if (bin === "npx" || bin === "bunx" || bin === "pnpx") {
     let j = i + 1;
     while (j < tokens.length && tokens[j]!.startsWith("-")) {
@@ -61,41 +147,44 @@ function isAgentGateSegment(tokens: string[]): boolean {
       if (flag === "--") break;
       if (!RUNNER_FLAG_ALLOWLIST.has(flag)) return false;
     }
-    return isHookAt(j);
+    return isInvocationAt(j);
   }
   if ((bin === "npm" || bin === "pnpm") && tokens[i + 1] === "exec") {
-    return isHookAt(tokens[i + 2] === "--" ? i + 3 : i + 2);
+    return isInvocationAt(tokens[i + 2] === "--" ? i + 3 : i + 2);
   }
   if (bin === "yarn" || bin === "bun") {
     const j = tokens[i + 1] === "exec" || tokens[i + 1] === "x" ? i + 2 : i + 1;
-    return isHookAt(j);
+    return isInvocationAt(j);
   }
   if (bin === "node") {
     const script = tokens[i + 1];
     return Boolean(
       script &&
       /(^|[/\\])agentgate[/\\]dist[/\\]cli[/\\]index\.js$/i.test(script) &&
-      tokens[i + 2] === "hook",
+      tokens[i + 2] === subcommand,
     );
   }
   return false;
 }
 
-/**
- * Identify actual AgentGate PreToolUse command hooks without matching unrelated
- * commands (such as `echo "agentgate hook"`) or non-command hooks.
- */
-function isAgentGateCommandHook(hook: unknown): hook is Record<string, unknown> {
-  if (!isPlainObject(hook) || hook.type !== "command" || typeof hook.command !== "string") {
-    return false;
-  }
+type CommandHook = Record<string, unknown> & { command: string };
 
+function isCommandHook(hook: unknown): hook is CommandHook {
+  return isPlainObject(hook) && hook.type === "command" && typeof hook.command === "string";
+}
+
+function isGeneratedCommand(hook: CommandHook, subcommand: HookSubcommand): boolean {
+  return hook.args === undefined && GENERATED_COMMANDS[subcommand].has(hook.command);
+}
+
+/** Identify recognizable custom invocations without matching echo or grep arguments. */
+function invokesAgentGate(hook: CommandHook, subcommand: HookSubcommand): boolean {
   // Claude Code exec-form hooks pass `command` as executable + `args` array.
   if (hook.args !== undefined) {
     if (!Array.isArray(hook.args) || !hook.args.every((a) => typeof a === "string")) {
       return false;
     }
-    return isAgentGateSegment([hook.command, ...hook.args]);
+    return isAgentGateSegment([hook.command, ...hook.args], subcommand);
   }
 
   let parsed: ReturnType<typeof parseShell>;
@@ -116,10 +205,31 @@ function isAgentGateCommandHook(hook: unknown): hook is Record<string, unknown> 
       segment.push(entry.pattern);
       continue;
     }
-    if (isAgentGateSegment(segment)) return true;
+    if (isAgentGateSegment(segment, subcommand)) return true;
     segment = [];
   }
-  return isAgentGateSegment(segment);
+  return isAgentGateSegment(segment, subcommand);
+}
+
+/** Recognize a guarded project-root cd before a simple custom invocation. */
+function hasProjectRootGuard(hook: CommandHook, subcommand: HookSubcommand): boolean {
+  if (hook.args !== undefined) return false;
+  const prefix =
+    /^\s*(?:CDPATH=\s+)?cd\s+(?:--\s+)?"(?:\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR(?::-\.)?\})"\s*(?:&&|\|\|\s*exit\s+[1-9][0-9]*\s*;)/;
+  const match = prefix.exec(hook.command);
+  if (!match) return false;
+  const suffix = hook.command.slice(match[0].length).trim();
+  // shell-quote tokenizes newlines as whitespace, not command separators.
+  if (suffix.includes("\n")) return false;
+  try {
+    const invocation = parseShell(suffix);
+    return (
+      invocation.every((token) => typeof token === "string") &&
+      isAgentGateSegment(invocation, subcommand)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -199,6 +309,9 @@ function readExistingSettings(file: string): Record<string, unknown> {
     if (!isPlainObject(parsed.hooks)) {
       throw new InitError('.claude/settings.json: "hooks" must be a JSON object');
     }
+    if (parsed.hooks.PostToolUse !== undefined && !Array.isArray(parsed.hooks.PostToolUse)) {
+      throw new InitError('.claude/settings.json: "hooks.PostToolUse" must be an array');
+    }
     if (parsed.hooks.PreToolUse !== undefined) {
       if (!Array.isArray(parsed.hooks.PreToolUse)) {
         throw new InitError('.claude/settings.json: "hooks.PreToolUse" must be an array');
@@ -226,6 +339,11 @@ export function runInit(cwd = process.cwd()): void {
   const hasYaml = existsSync(yamlPath);
   const approvalTimeoutSeconds = readApprovalTimeoutSeconds(hasYaml ? yamlPath : templatePath());
   const requiredTimeout = computeHookTimeoutSeconds(approvalTimeoutSeconds);
+  if (!hasInstalledCli(cwd)) {
+    throw new InitError(
+      "install AgentGate in this repo or on PATH before running init; a temporary runner install is not sufficient",
+    );
+  }
 
   if (!hasYaml) {
     copyFileSync(templatePath(), yamlPath);
@@ -238,11 +356,68 @@ export function runInit(cwd = process.cwd()): void {
     : [];
 
   let foundAgentGateHook = false;
+  let hasUnrootedCustomHook = false;
   let settingsChanged = false;
+  let customPre = 0;
+  let generatedPre = 0;
+  let customPost = 0;
+  let generatedPost = 0;
+  // Only collapse generated hooks with the same matcher and semantics. Keep
+  // entries with extra Claude settings and all custom commands intact.
+  const dedupe = (entries: unknown[], mode: HookSubcommand) => {
+    const byMatcher = new Map<string, CommandHook>();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (
+        !isPlainObject(entry) ||
+        !Array.isArray(entry.hooks) ||
+        Object.keys(entry).some((key) => key !== "matcher" && key !== "hooks")
+      )
+        continue;
+      const matcher = typeof entry.matcher === "string" ? entry.matcher : "";
+      const remaining = entry.hooks.filter((hook) => {
+        if (
+          !isCommandHook(hook) ||
+          !isGeneratedCommand(hook, mode) ||
+          Object.keys(hook).some((key) => key !== "type" && key !== "command" && key !== "timeout")
+        )
+          return true;
+        const previous = byMatcher.get(matcher);
+        if (!previous) {
+          byMatcher.set(matcher, hook);
+          return true;
+        }
+        if (
+          typeof hook.timeout === "number" &&
+          (!isValidHookTimeout(previous.timeout) || hook.timeout > Number(previous.timeout))
+        ) {
+          previous.timeout = hook.timeout;
+        }
+        settingsChanged = true;
+        return false;
+      });
+      if (remaining.length === entry.hooks.length) continue;
+      if (remaining.length) entry.hooks = remaining;
+      else entries.splice(i--, 1);
+    }
+  };
+  dedupe(existingPreToolUse, "hook");
   for (const entry of existingPreToolUse) {
     if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) continue;
     for (const hook of entry.hooks) {
-      if (!isAgentGateCommandHook(hook)) continue;
+      if (!isCommandHook(hook)) continue;
+      if (isGeneratedCommand(hook, "hook")) {
+        generatedPre++;
+        if (hook.command !== PRE_TOOL_USE_COMMAND) {
+          hook.command = PRE_TOOL_USE_COMMAND;
+          settingsChanged = true;
+        }
+      } else if (invokesAgentGate(hook, "hook")) {
+        customPre++;
+        hasUnrootedCustomHook ||= !hasProjectRootGuard(hook, "hook");
+      } else {
+        continue;
+      }
       foundAgentGateHook = true;
       if (!isValidHookTimeout(hook.timeout) || hook.timeout < requiredTimeout) {
         hook.timeout = requiredTimeout;
@@ -256,7 +431,37 @@ export function runInit(cwd = process.cwd()): void {
     const preToolUse = (hooks.PreToolUse ??= []) as unknown[];
     preToolUse.push({
       matcher: "*",
-      hooks: [{ type: "command", command: "npx agentgate hook", timeout: requiredTimeout }],
+      hooks: [{ type: "command", command: PRE_TOOL_USE_COMMAND, timeout: requiredTimeout }],
+    });
+    settingsChanged = true;
+  }
+
+  const hooks = (settings.hooks ??= {}) as Record<string, unknown>;
+  const postToolUse = (hooks.PostToolUse ??= []) as unknown[];
+  dedupe(postToolUse, "observe");
+  let hasObserver = false;
+  for (const entry of postToolUse) {
+    if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) continue;
+    for (const hook of entry.hooks) {
+      if (!isCommandHook(hook)) continue;
+      if (isGeneratedCommand(hook, "observe")) {
+        generatedPost++;
+        if (hook.command !== OBSERVE_COMMAND) {
+          hook.command = OBSERVE_COMMAND;
+          settingsChanged = true;
+        }
+        if (entry.matcher === OBSERVE_MATCHER) hasObserver = true;
+      } else if (invokesAgentGate(hook, "observe")) {
+        customPost++;
+        hasUnrootedCustomHook ||= !hasProjectRootGuard(hook, "observe");
+      }
+    }
+  }
+  if (!hasObserver) {
+    generatedPost++;
+    postToolUse.push({
+      matcher: OBSERVE_MATCHER,
+      hooks: [{ type: "command", command: OBSERVE_COMMAND, timeout: 5 }],
     });
     settingsChanged = true;
   }
@@ -264,16 +469,23 @@ export function runInit(cwd = process.cwd()): void {
   if (settingsChanged) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
-    console.log(
-      foundAgentGateHook
-        ? "- updated PreToolUse hook timeout in .claude/settings.json"
-        : "- added PreToolUse hook to .claude/settings.json",
-    );
+    console.log("- configured AgentGate hooks in .claude/settings.json");
   } else {
     console.log("• hook already installed");
   }
 
-  console.log(
-    "\nDone. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.",
-  );
+  if (hasUnrootedCustomHook) {
+    console.warn(
+      "Warning: retained custom AgentGate hooks without a recognized CLAUDE_PROJECT_DIR guard. Ensure they run from the project root so they use the correct policy and session state.",
+    );
+  }
+  if (
+    (customPre && customPre + generatedPre > 1) ||
+    (customPost && customPost + generatedPost > 1)
+  ) {
+    console.warn(
+      "Warning: retained potentially overlapping AgentGate hooks. Review matchers to avoid duplicate checks or notifications.",
+    );
+  }
+  console.log("\nDone. Commit agentgate.yaml and .claude/settings.json.");
 }
