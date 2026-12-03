@@ -4,7 +4,7 @@
  * toggles map onto a real `Policy`. The preview runs the real engine
  * (lib/policy-preview.ts); test/policy-model.test.ts keeps it honest.
  */
-import type { Policy } from "agentgate/src/types";
+import type { Policy } from "agentgate-guard/src/types";
 
 export type ToggleKey =
   | "block_drop"

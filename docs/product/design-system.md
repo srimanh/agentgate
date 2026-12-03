@@ -107,12 +107,12 @@ Mark elements with `data-fx="rise|stamp|develop|stagger|seq"`. After idle, eleme
 
 ### Accuracy rule
 
-Every rule id or verdict on the landing page comes from `lib/landing-rules.ts`. `test/landing-rules.test.ts` checks each id against the engine's `KNOWN_RULE_IDS` (`agentgate/src/browser`) and re-runs each example through `decide()`. Add new ids there, never inline.
+Every rule id or verdict on the landing page comes from `lib/landing-rules.ts`. `test/landing-rules.test.ts` checks each id against the engine's `KNOWN_RULE_IDS` (`agentgate-guard/src/browser`) and re-runs each example through `decide()`. Add new ids there, never inline.
 
 ## Playground and proof (v3)
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| `PlaygroundLazy` / `Playground` | 06 | Real engine + default policy (`agentgate/src/browser`) in a lazy chunk, fetched when the section is within 400px of view. `PlaygroundSkeleton` (server-rendered, same footprint) avoids CLS. `node:module` is shimmed in the client bundle to the PostgreSQL-only `node-sql-parser` build (`next.config.mjs`). No network calls. |
+| `PlaygroundLazy` / `Playground` | 06 | Real engine + default policy (`agentgate-guard/src/browser`) in a lazy chunk, fetched when the section is within 400px of view. `PlaygroundSkeleton` (server-rendered, same footprint) avoids CLS. `node:module` is shimmed in the client bundle to the PostgreSQL-only `node-sql-parser` build (`next.config.mjs`). No network calls. |
 | `IncidentWall` | 07 | Data in `lib/proof.ts`; each card links its source and the rule that stops it. |
 | `BypassLog`, `ComparisonTable` | 08, 09 | Neutral colours only; comparison notes keep "partial" cells honest. |
