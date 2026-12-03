@@ -470,12 +470,18 @@ export function runInit(cwd = process.cwd(), options: InitOptions = {}): void {
 
   if (hasAmbiguousHook) {
     console.log(
-      `• custom/wrapped AgentGate hook preserved in .claude/settings.json; update legacy \`npx agentgate hook\` manually to \`${installState.hookCommand}\``,
+      `• custom/wrapped AgentGate hook preserved in .claude/settings.json; update legacy hook command manually to \`${installState.hookCommand}\``,
     );
   }
 
   const verified = resolveLocalInstallation(cwd);
   if (verified.installed) {
+    if (hasAmbiguousHook) {
+      console.log(
+        `\nManual action required: finish updating the preserved AgentGate hook in .claude/settings.json to \`${installState.hookCommand}\` before relying on or committing this configuration.`,
+      );
+      return;
+    }
     console.log(
       "\nDone. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.",
     );
@@ -489,6 +495,6 @@ export function runInit(cwd = process.cwd(), options: InitOptions = {}): void {
   }
   console.log(`\nSetup incomplete: "${ownPkg.name}" is not installed locally in this project.`);
   console.log(
-    `Policy protection is NOT active until you install it: npm install -D ${ownPkg.name}@${ownPkg.version}`,
+    `Policy protection is NOT active until "${ownPkg.name}" is installed locally (e.g., npm install -D ${ownPkg.name}@${ownPkg.version}).`,
   );
 }

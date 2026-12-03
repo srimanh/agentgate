@@ -519,6 +519,56 @@ describe("agentgate init (CLI-1)", () => {
     expect(logs.join("\n")).toContain("custom/wrapped AgentGate hook preserved");
   });
 
+  it("warns that manual action is required instead of claiming protection is active when wrapped legacy hooks remain alongside local install", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    mkdirSync(join(dir, "node_modules", "@srimanh", "agentgate", "dist", "cli"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(dir, "node_modules", "@srimanh", "agentgate", "package.json"),
+      JSON.stringify({ name: "@srimanh/agentgate", version: "0.1.0" }),
+    );
+    writeFileSync(
+      join(dir, "node_modules", "@srimanh", "agentgate", "dist", "cli", "index.js"),
+      "",
+    );
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [
+                {
+                  type: "command",
+                  command: "echo audit && npx agentgate hook",
+                  timeout: 200,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(args.join(" "));
+    try {
+      runInit(dir);
+    } finally {
+      console.log = origLog;
+    }
+
+    const out = logs.join("\n");
+    expect(out).toContain("custom/wrapped AgentGate hook preserved");
+    expect(out).toContain("Manual action required:");
+    expect(out).not.toContain("Every agent in this repo is now guarded");
+  });
+
   it.each([
     ["malformed YAML syntax", "project: [unclosed SECRET_TOKEN\n"],
     ["excessive YAML aliases", "a: &a [1, 2]\nb: *a\nc: *a\n".repeat(40)],
