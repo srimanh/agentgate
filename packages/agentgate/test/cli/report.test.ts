@@ -231,6 +231,10 @@ describe("reporting and hook resilience (CLI-3)", () => {
   it.each([
     "https://fixture:placeholder@example.test/",
     "https://example.test/?key=%73k-synthetic012345678901&other=%ZZ",
+    "postgresql://fixture:placeholder@example.test/db",
+    "https://example.test/?key=sample&token=fixturevalue0123456789012345",
+    "https://example.test/?note=a%26b&pass%77ord=a%21b",
+    "https://example.test/#pwd=x",
   ])("omits credential-bearing URL and untrusted metadata from the event", async (fixtureUrl) => {
     let body = "";
     const { url } = await startServer((req, res) => {
@@ -243,6 +247,7 @@ describe("reporting and hook resilience (CLI-3)", () => {
       });
     });
     process.env.AGENTGATE_API_URL = url;
+    process.env.AGENTGATE_PROJECT_KEY = "synthetic-test-key";
     await sendEvent(
       { ...sampleAction, target: "private-target-fixture", input: `curl '${fixtureUrl}'` },
       {
@@ -255,6 +260,21 @@ describe("reporting and hook resilience (CLI-3)", () => {
     expect(JSON.parse(body).input).toContain("[REDACTED");
     expect(body).not.toContain(fixtureUrl);
     expect(body).not.toContain("private-target-fixture");
+  });
+
+  it("rejects a telemetry redirect without contacting its destination", async () => {
+    let requests = 0;
+    const destination = await startServer((_req, res) => {
+      requests++;
+      res.end();
+    });
+    const api = await startServer((_req, res) => {
+      res.writeHead(307, { location: destination.url }).end();
+    });
+    process.env.AGENTGATE_API_URL = api.url;
+    process.env.AGENTGATE_PROJECT_KEY = "synthetic-test-key";
+    await expect(sendEvent(sampleAction, sampleDecision)).rejects.toThrow();
+    expect(requests).toBe(0);
   });
 
   it("7-9. aborts a hanging server cleanly at the bounded reporting timeout", async () => {

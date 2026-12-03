@@ -111,8 +111,7 @@ function decodeFully(s: string): string | undefined {
 }
 
 /** Param names that say "this value is a credential". */
-const CRED_PARAM =
-  /(?:key|secret|token|passw(?:or)?d|pwd|auth|credential|signature|sig)[\w-]*=([^&#]+)/i;
+const CRED_PARAM = /(?:key|secret|token|passw(?:or)?d|pwd|auth|credential|signature|sig)[\w-]*$/i;
 
 /**
  * Query/fragment values and host labels: here a long random value is very likely a
@@ -138,12 +137,20 @@ export function urlHasCredential(url: string): boolean {
   if (host.includes("@")) return true;
   const rest = decoded.slice(1).join("");
   if (CREDENTIAL_PATTERNS.some((p) => p.test(host + " " + rest))) return true;
-  const named = rest.match(CRED_PARAM);
-  if (named && /^[A-Za-z0-9/+=_-]{20,}$/.test(named[1])) return true;
+  // Split on actual URL boundaries before decoding individual parameter names.
+  // A short or punctuation-heavy credential is still a credential.
+  for (const params of [query, fragment]) {
+    for (const pair of params.slice(1).split(/[?&#;]/)) {
+      const equal = pair.indexOf("=");
+      if (equal < 0 || equal === pair.length - 1) continue;
+      const name = decodeFully(pair.slice(0, equal));
+      if (name === undefined || CRED_PARAM.test(name)) return true;
+    }
+  }
   return entropyCandidates(host, rest).some(isHighEntropyToken);
 }
 
-const URL_SRC = /\b(?:https?|ftp|wss?):\/\/[^\s"'<>`]+/.source;
+const URL_SRC = /\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>`]+/.source;
 const urls = (cmd: string): string[] =>
   [...cmd.matchAll(new RegExp(URL_SRC, "gi"))].map((m) => m[0]);
 
@@ -381,10 +388,16 @@ export function redactProviderCredentials(text: string): string {
   // Omit the whole input when a URL contains credentials: percent decoding and
   // shell dequoting do not preserve a safe mapping back to the original span.
   if (hasCredentialUrl(text)) return "[REDACTED: credential-bearing URL]";
-  const redacted = text.replace(PROVIDER_TOKEN, (token) =>
-    token.startsWith("$") ? token : "[REDACTED]",
+  const parsed = parsedProviderTokens(text);
+  if (!parsed) return "[REDACTED: unclassified input]";
+  const redacted = CREDENTIAL_PATTERNS.reduce(
+    (result, pattern) => result.replace(new RegExp(pattern.source, "g"), "[REDACTED]"),
+    text.replace(PROVIDER_TOKEN, (token) => (token.startsWith("$") ? token : "[REDACTED]")),
   );
-  if (parsedProviderTokens(redacted).some((token) => !token.startsWith("$"))) {
+  // Check the sanitized text again, rather than assuming a raw occurrence of
+  // a token proves that every dequoted occurrence was covered.
+  const remaining = redacted === text ? parsed : parsedProviderTokens(redacted);
+  if (!remaining || remaining.some((token) => !token.startsWith("$"))) {
     return "[REDACTED: credential in parsed input]";
   }
   return redacted;
@@ -460,6 +473,13 @@ function exfiltration(cmd: string, policy: Policy): Decision | null {
     return block("secrets.exfiltration", "Secret file published as a gist");
   const rawTokens = Array.from(cmd.matchAll(PROVIDER_TOKEN), (match) => match[0]);
   const parsedTokens = parsedProviderTokens(cmd);
+  if (!parsedTokens)
+    return {
+      decision: "ask",
+      rule: "agentgate.error",
+      reason: "AgentGate could not classify shell arguments. Review locally.",
+      risk: "medium",
+    };
   const canonical = (token: string) => (token.startsWith("$") ? token.replace(/[{}]/g, "") : token);
   const providerTokens = new Map(
     [...parsedTokens, ...rawTokens].map((token) => [canonical(token), token]),
@@ -489,16 +509,15 @@ function exfiltration(cmd: string, policy: Policy): Decision | null {
   );
 }
 
-function parsedProviderTokens(text: string): string[] {
+function parsedProviderTokens(text: string): string[] | undefined {
   if (!/["'\\]/.test(text)) return [];
   try {
-    return parse(newlinesToSeparators(text), (key) => `$${key}`).flatMap((word) =>
-      typeof word === "string"
-        ? Array.from(word.matchAll(PROVIDER_TOKEN), (match) => match[0])
-        : [],
-    );
+    return parse(newlinesToSeparators(text), (key) => `$${key}`).flatMap((word) => {
+      const text = typeof word === "string" ? word : "pattern" in word ? word.pattern : "";
+      return Array.from(text.matchAll(PROVIDER_TOKEN), (match) => match[0]);
+    });
   } catch {
-    return [];
+    return undefined;
   }
 }
 
@@ -512,7 +531,7 @@ function hasCredentialUrl(text: string): boolean {
     );
   } catch {
     // If URL-like text cannot be tokenized, don't export it as audit input.
-    return /https?|ftp|wss?/i.test(text);
+    return urls(text).length > 0;
   }
 }
 

@@ -30,6 +30,7 @@ export type ApprovalConfigResult =
 
 export interface ResolveApprovalOptions {
   policyTimeoutSeconds?: number;
+  verifiedTarget?: string;
   pollIntervalMs?: number;
   requestTimeoutMs?: number;
   fetchFn?: typeof fetch;
@@ -113,8 +114,12 @@ export function validateApiConfig(): ApprovalConfigResult {
 }
 
 /** Trim `input` by code points so serialized JSON remains under the 16KB server limit. */
-function buildApprovalPayload(action: Action, decision: Decision): string | null {
-  const fields = auditFields(action, decision);
+function buildApprovalPayload(
+  action: Action,
+  decision: Decision,
+  verifiedTarget?: string,
+): string | null {
+  const fields = auditFields(action, decision, verifiedTarget);
   let chars = Array.from(fields.input);
   for (;;) {
     const body = JSON.stringify({ ...fields, input: chars.join("") });
@@ -258,7 +263,7 @@ export async function resolveApproval(
     return decision;
   }
 
-  const payload = buildApprovalPayload(action, decision);
+  const payload = buildApprovalPayload(action, decision, options.verifiedTarget);
   if (!payload) {
     logErr("[agentgate] approval payload exceeds server size limit; asking locally");
     return decision;
