@@ -148,11 +148,34 @@ export function evaluateHook(
 ): { action: Action | null; decision: Decision | null; approvalTimeoutSeconds?: number } {
   let input: HookInput;
   try {
-    input = JSON.parse(raw || "{}") as HookInput;
+    input = JSON.parse(raw) as HookInput;
   } catch {
     return { action: null, decision: failSafe("could not parse hook input") };
   }
-  const name = input.tool_name ?? "";
+  if (
+    !input ||
+    typeof input.tool_name !== "string" ||
+    !input.tool_name.trim() ||
+    (input.session_id !== undefined && typeof input.session_id !== "string") ||
+    (input.tool_input !== undefined &&
+      (!input.tool_input ||
+        typeof input.tool_input !== "object" ||
+        Array.isArray(input.tool_input)))
+  ) {
+    return { action: null, decision: failSafe("invalid hook input") };
+  }
+  const name = input.tool_name;
+  const requiredField =
+    name === "Bash"
+      ? "command"
+      : name === "WebFetch"
+        ? "url"
+        : name === "Write" || name === "Edit"
+          ? "file_path"
+          : undefined;
+  if (requiredField && !str(input.tool_input?.[requiredField]).trim()) {
+    return { action: null, decision: failSafe("invalid tool arguments") };
+  }
   // Cheap pre-check so an unguarded tool never needs the policy.
   if (!/^mcp__/i.test(name) && !toAction(input)) return { action: null, decision: null };
   let action: Action | null = null;
@@ -164,7 +187,7 @@ export function evaluateHook(
     const approvalTimeoutSeconds = policy.approval.timeout_seconds;
     const decision =
       action.tool === "sql" ? decideSql(action, input, policy) : decide(action, policy);
-    if (decision.decision !== "allow" || !input.session_id || !flagged) {
+    if (decision.decision === "block" || !input.session_id || !flagged) {
       return { action, decision, approvalTimeoutSeconds };
     }
     let risk = false;
@@ -257,6 +280,7 @@ export async function runHook(
     action &&
     decision.decision === "ask" &&
     decision.rule !== "agentgate.error" &&
+    decision.rule !== "injection.session-risk" &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.

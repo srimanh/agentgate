@@ -209,6 +209,20 @@ describe("agentgate init (CLI-1)", () => {
     expect(res.stderr).toContain(error);
   });
 
+  it.each(["", "{}", '{"tool_name":"Read","tool_input":[]}'])(
+    "never treats malformed launcher input as an unguarded event: %j",
+    (raw) => {
+      const dir = makeTempRepo();
+      runInit(dir);
+      const result = runConfiguredHook(dir, "PreToolUse", dir, raw);
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout).hookSpecificOutput).toMatchObject({
+        permissionDecision: "ask",
+        permissionDecisionReason: expect.stringContaining("agentgate.error"),
+      });
+    },
+  );
+
   it("blocks when the generated PreToolUse launcher cannot enter the project directory", () => {
     const dir = makeTempRepo();
     runInit(dir);

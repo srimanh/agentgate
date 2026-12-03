@@ -67,6 +67,18 @@ describe("session risk overlay", () => {
     expect(check("Write", { file_path: "fixture.txt" })?.decision).toBe("ask");
   });
 
+  it("keeps an existing production approval local when the session is flagged", () => {
+    expect(
+      check("mcp__prod-db__query", { sql: "UPDATE fixture SET x=1 WHERE id=1" }),
+    ).toMatchObject({
+      decision: "ask",
+      rule: "injection.session-risk",
+    });
+    expect(check("mcp__prod-db__query", { sql: "DROP TABLE synthetic_fixture" })?.decision).toBe(
+      "block",
+    );
+  });
+
   it("preserves hard blocks, skips unguarded actions, and isolates sessions", () => {
     expect(check("Bash", { command: "rm -rf ./synthetic-fixture" })?.decision).toBe("block");
     expect(check("Read", { file_path: "fixture.txt" })).toBeNull();
