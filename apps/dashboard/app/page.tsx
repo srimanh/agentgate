@@ -13,17 +13,17 @@ import { Install } from "@/components/landing/v2/Install";
 import { Manifesto } from "@/components/landing/v2/Manifesto";
 import { PolicyCode } from "@/components/landing/v2/PolicyCode";
 import { ScrollFx } from "@/components/landing/v2/ScrollFx";
-import { LiveChapter } from "@/components/landing/v2/Slots";
+import { BypassChapter, CompareChapter, PlaygroundChapter } from "@/components/landing/v2/Slots";
 import { Verdicts } from "@/components/landing/v2/Verdicts";
 import { WhyItHappens } from "@/components/landing/v2/WhyItHappens";
 import { Footer } from "@/components/landing/v4/Footer";
 import { Scenes } from "@/components/landing/v4/Scenes";
 import { Statement } from "@/components/landing/v4/Statement";
-import { Tear } from "@/components/landing/v4/Tear";
-import { BootScreen, GridBackground, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
+import { Chapter, Stack } from "@/components/landing/v5/Stack";
+import { GridBackground, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
 import { site } from "@/lib/site";
 
-const BOOT = ["agentgate", "loading policy… ok", "hook online ✓"];
+const H1 = "Your AI agent just tried to".split(" ");
 
 function external(href: string) {
   return href.startsWith("http");
@@ -32,7 +32,7 @@ function external(href: string) {
 export default function Home() {
   return (
     <>
-      <BootScreen lines={BOOT} />
+      <Stack />
       <SmoothScroll />
       <ScrollFx />
       <Motion />
@@ -82,104 +82,116 @@ export default function Home() {
       </header>
 
       <main id="main">
-        <div className="relative isolate">
-          <HeroBackdrop />
-          <section
-            id="product"
-            className="relative mx-auto grid max-w-7xl gap-12 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:pt-20"
-          >
-            <div className="flex flex-col">
-              <SectionLabel index="01">A safety gate for AI coding agents</SectionLabel>
-              <h1 className="mt-8 font-display text-[2.6rem] font-semibold leading-[0.98] tracking-tightest sm:text-6xl xl:text-7xl">
-                Your AI agent just tried to{" "}
-                <code className="whitespace-nowrap border-b-4 border-block font-mono text-[0.78em] font-bold tracking-tight text-block">
-                  DROP TABLE users
-                </code>
-                .
-              </h1>
-              <p className="mt-7 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
-                AI coding agents now run real commands on real systems. AgentGate checks every
-                action before it runs. Safe ones go through (
-                <span className="text-allow">allow</span>
-                ), risky ones <span className="text-ask">wait for a human in Slack</span>, dangerous
-                ones are <span className="text-block">blocked</span>.
-              </p>
-              <div className="mt-9 flex flex-wrap items-center gap-4">
-                <CopyCommand command={site.install} />
-                <Link
-                  href="/dashboard"
-                  data-magnetic
-                  data-cursor="OPEN"
-                  className="ag-label border border-line px-4 py-3.5 text-text transition-colors hover:border-text hover:bg-text hover:text-bg active:scale-95"
-                >
-                  Open dashboard →
-                </Link>
-              </div>
-              <dl className="mt-auto flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-5 max-lg:mt-12">
-                {site.metrics.map((m) => (
-                  <Stat key={m.label} label={m.label} value={m.value} />
-                ))}
-              </dl>
-            </div>
-
-            <div id="replay" className="flex flex-col gap-3">
-              <SectionLabel index="02">Live replay</SectionLabel>
-              <Terminal lines={replay} />
-              <p className="ag-label">Works with Claude Code · Cursor · Codex</p>
-            </div>
-            <a
-              href="#case-file"
-              className="ag-label absolute bottom-5 left-1/2 hidden -translate-x-1/2 items-center gap-2 hover:text-text lg:flex"
+        <Chapter tone="night">
+          <div className="relative isolate ag-night">
+            <HeroBackdrop />
+            <section
+              id="product"
+              className="relative mx-auto grid max-w-7xl gap-12 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:pt-20"
             >
-              What went wrong for real people{" "}
-              <span aria-hidden className="ag-cue inline-block">
-                ↓
-              </span>
-            </a>
-          </section>
-        </div>
+              <div className="flex flex-col">
+                <SectionLabel index="01">A safety gate for AI coding agents</SectionLabel>
+                <h1 className="mt-8 font-display text-[2.6rem] font-semibold leading-[0.98] tracking-tightest sm:text-6xl xl:text-7xl">
+                  {H1.map((w, i) => (
+                    <span key={i}>
+                      <span className="hero-w">
+                        <span style={{ ["--i" as string]: i }}>{w}</span>
+                      </span>{" "}
+                    </span>
+                  ))}
+                  <code className="hero-fade whitespace-nowrap border-b-4 border-block font-mono text-[0.78em] font-bold tracking-tight text-block">
+                    DROP TABLE users
+                  </code>
+                  .
+                </h1>
+                <p className="hero-fade mt-7 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
+                  AI coding agents now run real commands on real systems. AgentGate checks every
+                  action before it runs. Safe ones go through (
+                  <span className="text-allow">allow</span>
+                  ), risky ones <span className="text-ask">wait for a human in Slack</span>,
+                  dangerous ones are <span className="text-block">blocked</span>.
+                </p>
+                <div className="mt-9 flex flex-wrap items-center gap-4">
+                  <CopyCommand command={site.install} />
+                  <Link
+                    href="/dashboard"
+                    data-magnetic
+                    data-cursor="OPEN"
+                    className="ag-label border border-line px-4 py-3.5 text-text transition-colors hover:border-text hover:bg-text hover:text-bg active:scale-95"
+                  >
+                    Open dashboard →
+                  </Link>
+                </div>
+                <dl className="mt-auto flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-5 max-lg:mt-12">
+                  {site.metrics.map((m) => (
+                    <Stat key={m.label} label={m.label} value={m.value} />
+                  ))}
+                </dl>
+              </div>
 
-        <Ticker items={site.incidents} />
+              <div id="replay" className="flex flex-col gap-3">
+                <SectionLabel index="02">Live replay</SectionLabel>
+                <Terminal lines={replay} />
+                <p className="ag-label">Works with Claude Code · Cursor · Codex</p>
+              </div>
+              <a
+                href="#case-file"
+                className="ag-label absolute bottom-5 left-1/2 hidden -translate-x-1/2 items-center gap-2 hover:text-text lg:flex"
+              >
+                What went wrong for real people{" "}
+                <span aria-hidden className="ag-cue inline-block">
+                  ↓
+                </span>
+              </a>
+            </section>
 
-        <Tear from="night" to="paper" />
-        <div data-zoom className="v4-zoom">
+            <Ticker items={site.incidents} />
+          </div>
+        </Chapter>
+
+        <Chapter tone="paper" hold={false}>
           <CaseFile />
+        </Chapter>
+        <Chapter tone="paper">
           <Evidence />
-        </div>
-        <Tear from="paper" to="night" />
-        <div data-zoom className="v4-zoom">
+        </Chapter>
+        <Chapter tone="night">
           <WhyItHappens />
-        </div>
-        <Tear from="night" to="paper" />
-        <div data-zoom className="v4-zoom">
+        </Chapter>
+        <Chapter tone="paper" hold={false}>
           <Statement />
-        </div>
-        <Tear from="paper" to="night" />
-        <section aria-labelledby="how" data-chapter="night" className="ag-night">
-          <HowItWorks />
-        </section>
-        <Tear from="night" to="paper" />
-        <div data-zoom className="v4-zoom">
+        </Chapter>
+        <Chapter tone="night" hold={false}>
+          <section aria-labelledby="how" data-chapter="night" className="ag-night">
+            <HowItWorks />
+          </section>
+        </Chapter>
+        <Chapter tone="paper">
           <Verdicts />
-        </div>
-        <Tear from="paper" to="night" />
-        <div data-zoom className="v4-zoom">
-          <LiveChapter />
-        </div>
-        <Tear from="night" to="paper" />
-        <div data-zoom className="v4-zoom">
+        </Chapter>
+        <Chapter tone="paper">
           <HumanLoop />
           <PolicyCode />
-        </div>
-        <Tear from="paper" to="night" />
-        <div data-zoom className="v4-zoom">
+        </Chapter>
+        <Chapter tone="night">
           <Install />
-        </div>
-        <Tear from="night" to="paper" />
-        <Manifesto />
+        </Chapter>
+        <Chapter tone="night">
+          <PlaygroundChapter />
+        </Chapter>
+        <Chapter tone="night">
+          <BypassChapter />
+        </Chapter>
+        <Chapter tone="night">
+          <CompareChapter />
+        </Chapter>
+        <Chapter tone="paper">
+          <Manifesto />
+        </Chapter>
+        <Chapter tone="night" hold={false}>
+          <Footer />
+        </Chapter>
       </main>
-
-      <Footer />
     </>
   );
 }

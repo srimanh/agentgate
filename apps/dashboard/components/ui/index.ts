@@ -5,6 +5,5 @@ export { SectionLabel } from "./SectionLabel";
 export { GridBackground } from "./GridBackground";
 export { Ticker } from "./Ticker";
 export { Terminal, type TerminalLine } from "./Terminal";
-export { BootScreen, bootScript } from "./BootScreen";
 export { cn } from "./cn";
 export { NumberTicker } from "./NumberTicker";

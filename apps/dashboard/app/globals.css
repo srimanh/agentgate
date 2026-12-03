@@ -142,19 +142,6 @@ body {
     opacity: 0;
   }
 }
-.ag-booted .ag-boot {
-  display: none;
-}
-@keyframes ag-bar {
-  from {
-    transform: scaleX(0);
-  }
-}
-.ag-boot-bar {
-  animation-name: ag-bar;
-  animation-timing-function: linear;
-  animation-fill-mode: both;
-}
 @keyframes ag-slide-up {
   from {
     opacity: 0;
@@ -652,24 +639,6 @@ body {
    Server HTML = final state. v4/Scenes adds .v4-on / .scene-on / .fill-on only when
    motion is allowed; every rule below is scoped to those classes. */
 
-/* Chapter zoom: card scales 0.92→1 with rounded corners as it enters, shrinks as it leaves. */
-.v4-on .v4-zoom {
-  --s: calc(0.94 + 0.06 * var(--zin, 1) - 0.05 * var(--zout, 0));
-  transform: scale(var(--s));
-  clip-path: inset(0 round calc((1 - var(--zin, 1) + var(--zout, 0)) * 48px));
-  transform-origin: 50% 0;
-  will-change: transform;
-}
-@media (max-width: 1023px) {
-  .v4-on .v4-zoom {
-    --s: calc(0.975 + 0.025 * var(--zin, 1));
-    clip-path: inset(0 round calc((1 - var(--zin, 1)) * 24px));
-  }
-}
-.v4-tear svg {
-  display: block;
-}
-
 /* Pinned scenes (lg+). */
 @media (min-width: 1024px) {
   .scene-on.v4-scene {
@@ -1099,12 +1068,97 @@ body {
   -webkit-text-stroke-color: var(--ag-block);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .v4-zoom {
-    transform: none !important;
-    clip-path: none !important;
-  }
-}
 .shot-stamp {
   mix-blend-mode: normal;
+}
+
+/* ───────── v5 stacked chapters (components/landing/v5/Stack.tsx) ─────────
+   Default (no JS / reduced motion): normal flow. `.stk-on` turns every chapter into a
+   sticky card; the next one slides up over it while it shrinks, rounds and darkens. */
+.stk {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+.stk > :first-child {
+  flex: 1;
+}
+.stk-paper {
+  background: #f4f1ea;
+}
+.stk-night {
+  background: #050505;
+}
+.stk-shade {
+  display: none;
+}
+.stk-on .stk {
+  position: sticky;
+  overflow: clip;
+  --k: var(--cov, 0);
+  transform: scale(calc(1 - var(--k) * 0.1));
+  border-radius: calc(var(--k) * 40px);
+}
+.stk-on .stk-shade {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background: #000;
+  opacity: calc(var(--k) * 0.55);
+}
+/* the card arriving casts a soft edge onto the one beneath */
+.stk-on .stk + .stk {
+  box-shadow: 0 -24px 60px -20px rgb(0 0 0 / 0.55);
+}
+@media (min-width: 1024px) {
+  .stk-on .stk-hold {
+    margin-bottom: 35vh;
+  }
+}
+@media (max-width: 1023px) {
+  .stk-on .stk {
+    transform: scale(calc(1 - var(--k) * 0.06));
+    border-radius: calc(var(--k) * 24px);
+  }
+}
+html.stk-on body {
+  background: #000;
+}
+
+/* Hero entrance: words rise in on first paint (CSS only, no blocking overlay). */
+.hero-w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+.hero-w > span {
+  display: inline-block;
+  animation: hero-rise 0.9s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+  animation-delay: calc(80ms + var(--i, 0) * 70ms);
+}
+.hero-fade {
+  animation: hero-fade 0.8s ease-out 0.55s both;
+}
+@keyframes hero-rise {
+  from {
+    transform: translateY(105%);
+  }
+}
+@keyframes hero-fade {
+  from {
+    opacity: 0.001;
+    transform: translateY(10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-w > span,
+  .hero-fade {
+    animation: none;
+  }
 }

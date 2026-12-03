@@ -6,7 +6,6 @@ import {
   Newsreader,
   Space_Grotesk,
 } from "next/font/google";
-import { bootScript } from "@/components/ui/BootScreen";
 import "./globals.css";
 
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
@@ -48,9 +47,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       data-late-fonts={`${serif.variable} ${hand.variable}`}
       suppressHydrationWarning
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: bootScript }} />
-      </head>
       <body className="min-h-screen bg-bg text-text">{children}</body>
     </html>
   );

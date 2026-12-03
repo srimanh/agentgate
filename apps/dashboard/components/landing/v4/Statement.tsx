@@ -21,7 +21,7 @@ export function Statement() {
     >
       <div aria-hidden className="ag-paper-tex pointer-events-none absolute inset-0 -z-10" />
       <div data-fill className="v4-fill relative" style={{ ["--n" as string]: total }}>
-        <div className="fill-stage mx-auto flex max-w-6xl flex-col justify-center px-5 py-24 sm:px-8">
+        <div className="fill-stage mx-auto flex max-w-6xl flex-col justify-center px-5 py-24 sm:px-8 lg:py-[8vh]">
           <p className="ag-tag flex items-center gap-3 text-label">
             <span className="bg-text px-1.5 py-0.5 text-bg">[WHAT_IT_IS]</span>
             <span>In one sentence</span>
@@ -29,7 +29,7 @@ export function Statement() {
           </p>
           <h2
             id="what"
-            className="mt-10 font-cond text-[2.4rem] font-bold uppercase leading-[0.98] sm:text-6xl lg:text-[5.4rem]"
+            className="mt-10 lg:mt-[4vh] font-cond text-[2.4rem] font-bold uppercase leading-[0.98] sm:text-6xl lg:text-[min(5.4rem,8vh)]"
           >
             {words.map(({ w, li }, i) => (
               <span key={i}>
@@ -43,7 +43,7 @@ export function Statement() {
               </span>
             ))}
           </h2>
-          <p className="mt-10 max-w-2xl text-xl leading-relaxed sm:text-2xl">
+          <p className="mt-10 max-w-2xl text-xl lg:mt-[4vh] lg:text-[min(1.5rem,2.9vh)] leading-relaxed sm:text-2xl">
             It doesn’t ask the AI to behave. It sits <em>outside</em> the AI, in front of the keys,
             and checks the actual command before anything runs. Open source, free, and it works with
             the agent you already use.

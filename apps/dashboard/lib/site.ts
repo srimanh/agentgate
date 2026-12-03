@@ -1,3 +1,5 @@
+import { BYPASSES } from "./proof";
+
 // Marketing constants for the landing page. Update numbers here only.
 export const site = {
   name: "AGENTGATE",
@@ -6,15 +8,8 @@ export const site = {
   license: "MIT",
   metrics: [
     { label: "verdicts", value: "allow · ask · block" },
-    { label: "tests", value: "588" },
-    { label: "bypasses closed", value: "10" },
+    { label: "bypasses closed", value: String(BYPASSES.length) },
     { label: "license", value: "MIT" },
-  ],
-  // Large-type stats band. `value` animates; prefix/suffix are static.
-  stats: [
-    { value: 588, label: "tests passing", note: "unit + bypass regression" },
-    { value: 10, label: "bypasses closed", note: "found by adversarial review, all fixed" },
-    { value: 3, label: "verdicts", note: "allow · ask · block" },
   ],
   incidents: [
     "Jul 2025 · Replit agent deleted SaaStr prod DB",
