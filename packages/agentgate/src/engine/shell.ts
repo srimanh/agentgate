@@ -233,17 +233,26 @@ function inlineInterpreterReason(words: string[]): string | undefined {
     ? /^-[bBdEiIOPqRsSuvx]*c(.*)$/s
     : /^(?:-(?:i?e|i?pe?)|--(?:eval|print)(?:=(.*))?)$/s;
   const unclear = `Could not classify inline ${name} invocation`;
+  let sawNodeInline = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--" || arg === "-" || !arg.startsWith("-")) break;
     const match = arg.match(flag);
     if (match) {
-      const code = match[1] || args[i + 1];
+      const attachedCode = match[1];
+      const code =
+        attachedCode === undefined || (python && attachedCode === "") ? args[++i] : attachedCode;
       if (code === undefined) return unclear;
       const deletion = python
         ? /\b(?:remove|unlink|rmdir|removedirs|rmtree)\s*\(/.test(code)
         : /\b(?:rm|unlink|rmdir)(?:Sync)?\s*\(/.test(code);
-      return deletion ? `Inline ${name} code may delete files` : undefined;
+      if (deletion) return `Inline ${name} code may delete files`;
+      if (python) return undefined; // Remaining words are script arguments.
+      // Node can process more interpreter options after the first inline operand.
+      // A repeat or an optional print operand that looks like an option needs review.
+      if (sawNodeInline || (/^(?:-i?p|--print)$/.test(arg) && code.startsWith("-"))) return unclear;
+      sawNodeInline = true;
+      continue;
     }
     if (python) {
       if (arg === "-W" || arg === "-X") i++;
@@ -260,7 +269,7 @@ function inlineInterpreterReason(words: string[]): string | undefined {
       if (arg === option) i++;
     } else if (
       !NODE_SWITCHES.has(arg) &&
-      (/^-[^-]*[ep]/.test(arg) || args.slice(i + 1).some((a) => flag.test(a)))
+      (sawNodeInline || /^-[^-]*[ep]/.test(arg) || args.slice(i + 1).some((a) => flag.test(a)))
     ) {
       // Unknown arity: a following operand may be an option value, not a script.
       return unclear;

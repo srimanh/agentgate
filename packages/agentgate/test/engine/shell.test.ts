@@ -42,6 +42,10 @@ describe("Compound shell commands and alternate flags (#52)", () => {
     `node -ie 'rmSync("./fixture")'`,
     `python -Ic 'remove("./fixture")'`,
     `node --some-unknown-option fixture-preload -e 'console.log(1)'`,
+    `node -e 'console.log(1)' -e 'console.log(2)'`,
+    `node --eval='1 + 1' --no-warnings -pe '2 + 2'`,
+    `node --eval='1 + 1' --require fixture-preload --print='2 + 2'`,
+    `node -p -e '1 + 1'`,
     "xargs -n1 rm",
     '"$TASK" ./fixture',
   ])("asks for approval on %s", (input) => {
@@ -62,6 +66,9 @@ describe("Compound shell commands and alternate flags (#52)", () => {
     "xargs -n1 printf",
     `node --require fixture-preload -e 'console.log(1)'`,
     `node script.js -e 'argument, not interpreter code'`,
+    `node -e 'console.log(1)' -- -e 'argument'`,
+    `node -e 'console.log(1)' fixture -e 'argument'`,
+    `python -c 'print(1)' -c 'argument'`,
   ])("allows everyday command %s", (input) => {
     expect(run(action("shell", input)).decision).toBe("allow");
   });
