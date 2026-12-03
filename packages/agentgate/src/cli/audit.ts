@@ -20,17 +20,27 @@ export function hasReviewableInput(action: Action): boolean {
 }
 
 /** Shared privacy boundary for telemetry and reviewer notifications. */
-export function auditFields(action: Action, decision: Decision, verifiedTarget?: string) {
+export function auditFields(
+  action: Action,
+  decision: Decision,
+  verifiedTarget?: string,
+  includeReviewInput = false,
+) {
   const target = safeTargetLabel(verifiedTarget);
   return {
     sessionId: sanitize(action.sessionId, 120),
     user: sanitize(action.user, 120),
     tool: action.tool,
     ...(target ? { target } : {}),
-    input: sanitize(action.input, 4000),
+    // General telemetry cannot determine whether arbitrary tool arguments hold secrets.
+    input: includeReviewInput
+      ? sanitize(action.input, 4000)
+      : "[REDACTED: input omitted from telemetry]",
     decision: decision.decision,
     rule: sanitize(decision.rule, 120),
-    reason: sanitize(decision.reason, 300),
+    reason: includeReviewInput
+      ? sanitize(decision.reason, 300)
+      : `AgentGate decision: ${decision.decision}. See the rule for context.`,
     risk: decision.risk,
   };
 }

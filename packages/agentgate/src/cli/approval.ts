@@ -119,7 +119,7 @@ function buildApprovalPayload(
   decision: Decision,
   verifiedTarget?: string,
 ): string | null {
-  const fields = auditFields(action, decision, verifiedTarget);
+  const fields = auditFields(action, decision, verifiedTarget, true);
   let chars = Array.from(fields.input);
   for (;;) {
     const body = JSON.stringify({ ...fields, input: chars.join("") });

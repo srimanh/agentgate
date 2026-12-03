@@ -916,6 +916,24 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
         permissionDecisionReason: expect.stringContaining("full action cannot be shown"),
       });
 
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "mcp__prod-db__query",
+          tool_input: {
+            sql: "UPDATE fixture SET value = 2 WHERE id = 1",
+            project: "other-fixture",
+          },
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput).toMatchObject({
+        permissionDecision: "ask",
+        permissionDecisionReason: expect.stringContaining("full action cannot be shown"),
+      });
+
       // 3. agentgate.error (invalid JSON) skips /api/approvals
       outChunks.length = 0;
       stdinSpy.mockImplementation(async function* () {

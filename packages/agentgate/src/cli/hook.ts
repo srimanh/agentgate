@@ -149,6 +149,7 @@ export function evaluateHook(
   decision: Decision | null;
   approvalTimeoutSeconds?: number;
   verifiedTarget?: string;
+  remoteSchema?: boolean;
 } {
   let input: HookInput;
   try {
@@ -175,15 +176,31 @@ export function evaluateHook(
           )
         : undefined,
     );
+    const tool = parseMcpName(name, policy.production_targets)?.tool;
+    const ti = input.tool_input;
+    // Only the single-string query contract is eligible for remote approval.
+    // Extra arguments may change the destination or execution mode.
+    const remoteSchema =
+      tool === "query" &&
+      ti !== undefined &&
+      Object.keys(ti).length === 1 &&
+      typeof ti.sql === "string";
     if (action.tool === "sql") {
       return {
         action,
         decision: decideSql(action, input, policy),
         approvalTimeoutSeconds,
         verifiedTarget,
+        remoteSchema,
       };
     }
-    return { action, decision: decide(action, policy), approvalTimeoutSeconds, verifiedTarget };
+    return {
+      action,
+      decision: decide(action, policy),
+      approvalTimeoutSeconds,
+      verifiedTarget,
+      remoteSchema,
+    };
   } catch {
     return { action, decision: failSafe("policy or action evaluation failed") };
   }
@@ -236,13 +253,19 @@ export async function runHook(
 ): Promise<void> {
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision: evaluated, approvalTimeoutSeconds, verifiedTarget } = evaluateHook(raw);
+  const {
+    action,
+    decision: evaluated,
+    approvalTimeoutSeconds,
+    verifiedTarget,
+    remoteSchema,
+  } = evaluateHook(raw);
   if (!evaluated) return;
   // Only known SQL approval cases have both a destination and a reviewable action.
   // An opaque shell/SQL decision or session-risk signal stays with the local human.
   const remoteRule = evaluated.rule === "prod.approval" || evaluated.rule === "sql.drop-index-prod";
   const targetNeedsLocalReview = remoteRule && !verifiedTarget;
-  const unreviewable = remoteRule && action && !hasReviewableInput(action);
+  const unreviewable = remoteRule && action && (!remoteSchema || !hasReviewableInput(action));
   const reviewReason = targetNeedsLocalReview
     ? "Destination is not verified. Review this action locally before allowing it."
     : unreviewable

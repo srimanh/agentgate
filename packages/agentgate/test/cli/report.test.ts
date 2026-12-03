@@ -193,7 +193,7 @@ describe("reporting and hook resilience (CLI-3)", () => {
     await expect(sendEvent(sampleAction, sampleDecision)).resolves.toBeUndefined();
   });
 
-  it("2-4. posts to /api/events with auth header and truncates inputs over 4000 chars", async () => {
+  it("posts authenticated events without raw input or decision reasons", async () => {
     let seenUrl = "";
     let seenMethod = "";
     let seenKey = "";
@@ -225,7 +225,8 @@ describe("reporting and hook resilience (CLI-3)", () => {
     expect(seenBody).not.toBeNull();
     expect(seenBody?.decision).toBe("allow");
     expect(typeof seenBody?.input).toBe("string");
-    expect((seenBody?.input as string).length).toBe(4000);
+    expect(seenBody?.input).toBe("[REDACTED: input omitted from telemetry]");
+    expect(seenBody?.reason).toBe("AgentGate decision: allow. See the rule for context.");
   });
 
   it.each([
@@ -260,6 +261,30 @@ describe("reporting and hook resilience (CLI-3)", () => {
     expect(JSON.parse(body).input).toContain("[REDACTED");
     expect(body).not.toContain(fixtureUrl);
     expect(body).not.toContain("private-target-fixture");
+  });
+
+  it("omits database passwords and unclassified shell input from telemetry", async () => {
+    const received: string[] = [];
+    const { url } = await startServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      req.on("end", () => {
+        received.push(body);
+        res.writeHead(201).end();
+      });
+    });
+    process.env.AGENTGATE_API_URL = url;
+    process.env.AGENTGATE_PROJECT_KEY = "synthetic-test-key";
+    for (const input of ["PGPASSWORD=fixture-private psql", "printf 'unclosed-fixture"]) {
+      await sendEvent({ ...sampleAction, input }, sampleDecision);
+    }
+    expect(received).toHaveLength(2);
+    for (const body of received) {
+      expect(JSON.parse(body).input).toContain("[REDACTED");
+      expect(body).not.toMatch(/fixture-private|unclosed-fixture/);
+    }
   });
 
   it("rejects a telemetry redirect without contacting its destination", async () => {
