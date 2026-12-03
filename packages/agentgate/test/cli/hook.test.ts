@@ -139,6 +139,25 @@ describe("Production targets from MCP server names (ENG-5)", () => {
     "unreadable SQL input on production asks: %j",
     (input) => expect(decideMcp("mcp__main-db__query", input)?.rule).toBe("prod.unreadable-input"),
   );
+  it("counts unreadable production SQL once and enforces its loop budget", () => {
+    const raw = mcp("mcp__main-db__query", {});
+    let count = 0;
+    const local = structuredClone(prodPolicy(["main-db"])());
+    local.rules.budget.max_repeats = 1;
+    const counter = () => ++count;
+    expect(evaluateHook(raw, () => local, counter).decision?.rule).toBe("prod.unreadable-input");
+    expect(evaluateHook(raw, () => local, counter).decision?.rule).toBe("budget.loop");
+    expect(
+      evaluateHook(
+        raw,
+        () => local,
+        () => {
+          throw new Error("state unavailable");
+        },
+      ).decision?.rule,
+    ).toBe("budget.state-error");
+    expect(count).toBe(2);
+  });
   it("unreadable SQL input off production allows", () =>
     expect(decideMcp("mcp__staging-db__query", {})?.decision).toBe("allow"));
   it("server names with __ match the configured target", () => {

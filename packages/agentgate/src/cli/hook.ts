@@ -184,18 +184,20 @@ const RANK = { allow: 0, ask: 1, block: 2 } as const;
  */
 function decideSql(action: Action, h: HookInput, policy: Policy, counter?: LoopCounter): Decision {
   const inputs = sqlInputs(h.tool_input ?? {});
+  // Count the hook call once, including unreadable and multi-statement input.
+  const budget = checkBudget(action, policy, counter);
   if (inputs.length === 0 && isProductionTarget(action.target, policy))
-    return {
-      decision: "ask",
-      rule: "prod.unreadable-input",
-      reason: `No SQL found in input for production target "${action.target}"`,
-      risk: "medium",
-    };
-  // Count the hook call once, even if the MCP payload contains several statements.
+    return (
+      budget ?? {
+        decision: "ask",
+        rule: "prod.unreadable-input",
+        reason: `No SQL found in input for production target "${action.target}"`,
+        risk: "medium",
+      }
+    );
   const verdict = (inputs.length ? inputs : [""])
     .map((input) => decide({ ...action, input }, policy, () => 0))
     .reduce((a, b) => (RANK[b.decision] > RANK[a.decision] ? b : a));
-  const budget = checkBudget(action, policy, counter);
   if (verdict.decision === "block" || !budget) return verdict;
   return budget;
 }
