@@ -11,8 +11,8 @@ import { parseDocument } from "yaml";
 import { templatePath } from "../policy.js";
 import { DEFAULT_APPROVAL_TIMEOUT_SECONDS } from "./approval.js";
 
-const PACKAGE_NAME = "agentgate-guard";
-export const DIRECT_HOOK_COMMAND = "node node_modules/agentgate-guard/dist/cli/index.js hook";
+const PACKAGE_NAME = "@srimanh/agentgate";
+export const DIRECT_HOOK_COMMAND = "node node_modules/@srimanh/agentgate/dist/cli/index.js hook";
 export const MONOREPO_HOOK_COMMAND = "node packages/agentgate/dist/cli/index.js hook";
 const HOOK_TIMEOUT_MARGIN_SECONDS = 10;
 const RUNNER_FLAG_ALLOWLIST = new Set([
@@ -78,13 +78,14 @@ function readOwnPackageMeta(): PackageMeta {
 }
 
 /**
- * Verify that `agentgate-guard` (and not the unrelated `agentgate` package) is
- * installed locally in `cwd` (either under `node_modules/agentgate-guard` or
+ * Verify that `@srimanh/agentgate` (and not the unrelated `agentgate` package) is
+ * installed locally in `cwd` (either under `node_modules/@srimanh/agentgate` or
  * inside the source monorepo).
  */
 export function resolveLocalInstallation(cwd: string): LocalInstallState {
-  const consumerPkg = readJsonObject(join(cwd, "node_modules", PACKAGE_NAME, "package.json"));
-  const consumerEntry = join(cwd, "node_modules", PACKAGE_NAME, "dist", "cli", "index.js");
+  const pkgPathSegments = PACKAGE_NAME.split("/");
+  const consumerPkg = readJsonObject(join(cwd, "node_modules", ...pkgPathSegments, "package.json"));
+  const consumerEntry = join(cwd, "node_modules", ...pkgPathSegments, "dist", "cli", "index.js");
   if (consumerPkg?.name === PACKAGE_NAME && existsSync(consumerEntry)) {
     return {
       installed: true,
@@ -170,6 +171,16 @@ function parseInlineCommandSegments(command: string): {
   return { segments, hasOperators, parseError: false };
 }
 
+const isAgentGatePkgToken = (token: string): boolean => {
+  const lower = token.toLowerCase();
+  return (
+    cliBasename(token) === "agentgate" || lower === PACKAGE_NAME || lower === "agentgate-guard"
+  );
+};
+
+const DIRECT_CLI_ENTRY_RE =
+  /(?:^|[/\\])(?:packages[/\\]agentgate|node_modules[/\\](?:@srimanh[/\\]agentgate|agentgate-guard))[/\\]dist[/\\]cli[/\\]index\.js$/i;
+
 function isAgentGateSegment(tokens: string[]): boolean {
   let i = 0;
   // Skip leading inline environment variable assignments (e.g. AGENTGATE_PROJECT=x npx ...).
@@ -180,13 +191,9 @@ function isAgentGateSegment(tokens: string[]): boolean {
   if (!cmd) return false;
   const bin = cliBasename(cmd);
   const isHookAt = (idx: number) =>
-    Boolean(
-      tokens[idx] &&
-      (cliBasename(tokens[idx]!) === "agentgate" || cliBasename(tokens[idx]!) === PACKAGE_NAME) &&
-      tokens[idx + 1] === "hook",
-    );
+    Boolean(tokens[idx] && isAgentGatePkgToken(tokens[idx]!) && tokens[idx + 1] === "hook");
 
-  if (bin === "agentgate" || bin === PACKAGE_NAME) return tokens[i + 1] === "hook";
+  if (bin === "agentgate" || bin === "agentgate-guard") return tokens[i + 1] === "hook";
   if (bin === "npx" || bin === "bunx" || bin === "pnpx") {
     let j = i + 1;
     while (j < tokens.length && tokens[j]!.startsWith("-")) {
@@ -206,11 +213,7 @@ function isAgentGateSegment(tokens: string[]): boolean {
   }
   if (bin === "node") {
     const script = tokens[i + 1];
-    return Boolean(
-      script &&
-      /(^|[/\\])agentgate(?:-guard)?[/\\]dist[/\\]cli[/\\]index\.js$/i.test(script) &&
-      tokens[i + 2] === "hook",
-    );
+    return Boolean(script && DIRECT_CLI_ENTRY_RE.test(script) && tokens[i + 2] === "hook");
   }
   return false;
 }
@@ -233,10 +236,7 @@ function isStandaloneLegacyNpxHook(tokens: string[]): boolean {
   }
   const pkg = tokens[j];
   return Boolean(
-    pkg &&
-    (cliBasename(pkg) === "agentgate" || cliBasename(pkg) === PACKAGE_NAME) &&
-    tokens[j + 1] === "hook" &&
-    tokens.length === j + 2,
+    pkg && isAgentGatePkgToken(pkg) && tokens[j + 1] === "hook" && tokens.length === j + 2,
   );
 }
 
@@ -274,7 +274,7 @@ function classifyAgentGateHook(hook: unknown): {
     if (
       cliBasename(tokens[0]!) === "node" &&
       tokens.length === 3 &&
-      /(^|[/\\])agentgate(?:-guard)?[/\\]dist[/\\]cli[/\\]index\.js$/i.test(tokens[1]!) &&
+      DIRECT_CLI_ENTRY_RE.test(tokens[1]!) &&
       tokens[2] === "hook"
     ) {
       return { kind: "current", hook };
