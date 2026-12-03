@@ -132,6 +132,7 @@ beforeEach(() => {
 
 afterEach(() => {
   warnSpy.mockRestore();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -166,11 +167,14 @@ describe("POST /api/approvals", () => {
 
   it("route POST works with unconfigured Slack seam and computes configured timeout", async () => {
     vi.stubEnv("AGENTGATE_APPROVAL_TIMEOUT_SECONDS", "45");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
     const res = await POST(postReq(JSON.stringify(validBody)));
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.expiresAt).toBe(new Date(CREATED_MS + 45 * 1000).toISOString());
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("SLK-1 unconfigured"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Slack unconfigured"));
   });
 
   it("5-6. returns 401 on missing or invalid API key without DB access", async () => {
@@ -303,15 +307,173 @@ describe("POST /api/approvals", () => {
     errSpy.mockRestore();
   });
 
-  it("fails closed with 502 when Slack env is configured before SLK-1 is wired", async () => {
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.stubEnv("SLACK_BOT_TOKEN", "xoxb-synthetic");
+  it("1-S. notifies Slack via defaultNotifyApproval and returns 201 on ok:true", async () => {
+    vi.stubEnv("SLACK_BOT_TOKEN", "xoxb-synthetic-token");
     vi.stubEnv("SLACK_CHANNEL_ID", "C123456");
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, ts: "1234567890.123456" }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const res = await POST(postReq(JSON.stringify(validBody)));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      id: APPROVAL_UUID,
+      eventId: EVENT_UUID,
+      status: "pending",
+      expiresAt: new Date(CREATED_MS + 120 * 1000).toISOString(),
+    });
+    expect(state.eventsInsert).toHaveBeenCalledTimes(1);
+    expect(state.approvalsInsert).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://slack.com/api/chat.postMessage");
+    expect(init.method).toBe("POST");
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer xoxb-synthetic-token");
+
+    const payload = JSON.parse(init.body as string) as {
+      channel: string;
+      blocks: Array<{ type: string; elements?: Array<{ action_id: string; value: string }> }>;
+    };
+    expect(payload.channel).toBe("C123456");
+    const actionsBlock = payload.blocks.find((b) => b.type === "actions");
+    expect(actionsBlock?.elements).toEqual([
+      expect.objectContaining({ action_id: "approve", value: APPROVAL_UUID }),
+      expect.objectContaining({ action_id: "deny", value: APPROVAL_UUID }),
+    ]);
+  });
+
+  it("2-S. returns 502 with retained pending approval when Slack returns ok:false without leaking credentials", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("SLACK_BOT_TOKEN", "xoxb-synthetic-secret-token");
+    vi.stubEnv("SLACK_CHANNEL_ID", "C123456");
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: false, error: "channel_not_found" }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
     const res = await POST(postReq(JSON.stringify(validBody)));
     expect(res.status).toBe(502);
     const json = await res.json();
-    expect(json.id).toBe(APPROVAL_UUID);
-    expect(json.status).toBe("pending");
+    expect(json).toEqual({
+      error: "failed to notify slack",
+      id: APPROVAL_UUID,
+      eventId: EVENT_UUID,
+      status: "pending",
+      expiresAt: new Date(CREATED_MS + 120 * 1000).toISOString(),
+    });
+    const serialized = JSON.stringify(json);
+    expect(serialized).not.toContain("channel_not_found");
+    expect(serialized).not.toContain("xoxb-synthetic-secret-token");
+    expect(state.eventsInsert).toHaveBeenCalledTimes(1);
+    expect(state.approvalsInsert).toHaveBeenCalledTimes(1);
+    expect(state.eventsDelete).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    // Retained approval ID from the 502 body remains pollable via GET /api/approvals/:id.
+    state.approvalsSelect.mockReturnValueOnce(
+      mockSelectChain({
+        data: {
+          id: APPROVAL_UUID,
+          status: "pending",
+          decided_by: null,
+          decided_at: null,
+          created_at: CREATED_AT,
+          events: { project: "acme" },
+        },
+        error: null,
+      }),
+    );
+    const pollRes = await handleGetApproval(getReq(json.id), json.id, {
+      now: () => CREATED_MS + 1000,
+    });
+    expect(pollRes.status).toBe(200);
+    expect(await pollRes.json()).toEqual({
+      id: APPROVAL_UUID,
+      status: "pending",
+      decidedBy: null,
+      decidedAt: null,
+    });
+    errSpy.mockRestore();
+  });
+
+  it.each([
+    ["both missing", "", ""],
+    ["token missing", "", "C123456"],
+    ["channel missing", "xoxb-synthetic-token", ""],
+  ])(
+    "3-S. skips Slack fetch cleanly with warning and returns 201 when %s",
+    async (_label, token, channel) => {
+      vi.stubEnv("SLACK_BOT_TOKEN", token);
+      vi.stubEnv("SLACK_CHANNEL_ID", channel);
+
+      const mockFetch = vi.fn();
+      vi.stubGlobal("fetch", mockFetch);
+
+      const res = await POST(postReq(JSON.stringify(validBody)));
+      expect(res.status).toBe(201);
+      const json = await res.json();
+      expect(json.id).toBe(APPROVAL_UUID);
+      expect(json.status).toBe("pending");
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(APPROVAL_UUID));
+    },
+  );
+
+  it("4-S. handles Slack network rejection and errorless ok:false with 502 while skipping Slack on auth/DB failures", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("SLACK_BOT_TOKEN", "xoxb-synthetic-token");
+    vi.stubEnv("SLACK_CHANNEL_ID", "C123456");
+
+    // Network rejection -> 502 with retained approval.
+    const rejectFetch = vi.fn().mockRejectedValue(new Error("connect ECONNREFUSED"));
+    vi.stubGlobal("fetch", rejectFetch);
+    const netRes = await POST(postReq(JSON.stringify(validBody)));
+    expect(netRes.status).toBe(502);
+    expect(await netRes.json()).toMatchObject({
+      error: "failed to notify slack",
+      id: APPROVAL_UUID,
+      status: "pending",
+    });
+    expect(rejectFetch).toHaveBeenCalledTimes(1);
+
+    // Slack ok:false without error field -> fallback message, 502 with retained approval.
+    const noErrFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      statusText: "",
+      json: async () => ({ ok: false }),
+    });
+    vi.stubGlobal("fetch", noErrFetch);
+    const noErrRes = await POST(postReq(JSON.stringify(validBody)));
+    expect(noErrRes.status).toBe(502);
+    expect(await noErrRes.json()).toMatchObject({
+      error: "failed to notify slack",
+      id: APPROVAL_UUID,
+      status: "pending",
+    });
+    expect(noErrFetch).toHaveBeenCalledTimes(1);
+
+    // Auth failure and DB failure -> zero Slack calls.
+    noErrFetch.mockClear();
+    const authRes = await POST(postReq(JSON.stringify(validBody), "wrong-key"));
+    expect(authRes.status).toBe(401);
+    expect(noErrFetch).not.toHaveBeenCalled();
+
+    state.approvalsInsert.mockReturnValueOnce({
+      select: () => ({
+        single: async () => ({ data: null, error: { message: "db write error" } }),
+      }),
+    });
+    const dbErrRes = await POST(postReq(JSON.stringify(validBody)));
+    expect(dbErrRes.status).toBe(500);
+    expect(noErrFetch).not.toHaveBeenCalled();
+
     errSpy.mockRestore();
   });
 
