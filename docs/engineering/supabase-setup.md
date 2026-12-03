@@ -59,7 +59,7 @@ SUPABASE_SERVICE_ROLE_KEY=<your-secret-or-service-role-key>
 
 ### A. Read-only SQL checks (SQL Editor)
 
-1. Run the Section 2 query. Expect both tables with RLS enabled and no public read policies. Existing deployments may still list Realtime publication entries; they do not grant read access.
+1. Run the Section 2 query after setup or migration. Expect both tables with RLS enabled, no public read policies, and no `supabase_realtime` membership. If a schema-wide or all-tables publication includes these tables, the migration stops without committing; have the database owner narrow the publication first.
 2. Inspect table-level `GRANT`s separately from RLS:
 
 ```sql
@@ -74,6 +74,7 @@ ORDER BY table_name, grantee, privilege_type;
 ### B. Read-only staging checks
 
 - Query both tables with the anon key. Expect permission denied, not a successful count or rows. Repeat with a server credential and expect normal reads.
+- On isolated staging, verify anon and authenticated clients cannot receive change events for either table. Test insert, update, and delete with disposable synthetic rows; publication membership must also be absent. Local PostgreSQL membership checks alone do not exercise hosted Realtime.
 - Without a dashboard session, `/api/dashboard/read` must return `401`. Sign in and verify the feed, counts and event details. An event from a different project must return `404`.
 - **Optional write-test rules**: Never run live mutation checks without explicit human approval, confirmed isolation from Slack/CLI consumers, unique synthetic `project`/`session_id` identifiers, and strict scoped cleanup (`DELETE` filtered by exact `id`, `project`, and `session_id`). Never authorize real actions.
 

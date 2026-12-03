@@ -31,3 +31,6 @@ create table if not exists approvals (
 alter table events enable row level security;
 alter table approvals enable row level security;
 revoke select on table public.events, public.approvals from public, anon, authenticated;
+grant usage on schema public to service_role;
+grant select, insert on table public.events to service_role;
+grant select, insert, update on table public.approvals to service_role;
