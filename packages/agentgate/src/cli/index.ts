@@ -12,7 +12,9 @@ const [cmd, ...args] = process.argv.slice(2);
 async function main() {
   switch (cmd) {
     case "init":
-      return runInit();
+      return runInit(process.cwd(), {
+        ...(args.includes("--no-install") ? { installMissing: false } : {}),
+      });
     case "hook":
       return runHook();
     case "test": {
