@@ -10,7 +10,7 @@ body:
     id: repro
     attributes:
       label: Reproduce
-      description: The exact command or SQL, and the output of `npx agentgate test "..."`
+      description: The exact command or SQL, and the output of `npx --no-install agentgate test "..."`
       render: shell
     validations: { required: true }
   - type: textarea

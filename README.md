@@ -43,27 +43,42 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 ## Quick start
 
 ```bash
-# Once published to npm, or after installing the local tarball (npm install ./agentgate-0.1.0.tgz)
-npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
-npx agentgate test --sql "DROP TABLE users"
+# Requires Node.js >= 20
+npx agentgate-guard init     # installs agentgate-guard, writes agentgate.yaml + .claude/settings.json hook
+agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json`. Everyone who pulls the repo is protected.
+Commit `agentgate.yaml` and `.claude/settings.json` (plus `package.json` / lockfile if updated). Everyone who pulls the repo is protected via the direct installed hook (`node node_modules/agentgate-guard/dist/cli/index.js hook`) with no registry lookups during tool execution.
+
+### Remote human approvals & telemetry (optional)
+
+Local `allow`, `ask`, and `block` rules work with zero credentials. To stream audit events to the dashboard and route `ask` decisions to Slack, set in your local shell (never commit keys):
+
+```bash
+export AGENTGATE_API_URL=https://agentgate-killswitch.vercel.app
+export AGENTGATE_PROJECT_KEY=<obtain-via-DM-from-project-owner>
+```
+
+### Migrating legacy `npx agentgate hook` configs
+
+Earlier prototypes wrote `"command": "npx agentgate hook"` in `.claude/settings.json`. Because `agentgate` on npm belongs to a different project, re-run `npx agentgate-guard init` to upgrade standalone legacy hooks in place to `node node_modules/agentgate-guard/dist/cli/index.js hook` while preserving matchers, valid timeouts, and unrelated hooks. Custom wrapped commands (e.g. `echo ok && npx agentgate hook`) are left intact for manual review.
 
 ### Verify the hook locally (no Claude Code account required)
 
 Test the installed `PreToolUse` hook with simulated JSON payloads on `stdin`:
 
 ```bash
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | npx --no-install agentgate hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"AgentGate [default]: No rule matched"}}
 
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | npx --no-install agentgate hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentGate [shell.rm-rf]: \"rm -rf\" is blocked"}}
 ```
 
 If `.claude/settings.json` contains malformed JSON or invalid `hooks` structure, `agentgate init` exits non-zero without modifying files—fix `.claude/settings.json` and re-run `init`.
+
+_(Note: Public npm distribution of `agentgate-guard` is pending final release approval; pre-release testing uses local `npm pack` tarballs.)_
 
 ## What it catches
 
@@ -116,7 +131,8 @@ agentgate/
 ```bash
 npm install
 npm run ci                       # format, lint, typecheck, test
-npm run test:coverage -w agentgate
+npm run test:coverage -w agentgate-guard
+npm run build -w agentgate-guard
 npm run dev -w dashboard         # http://localhost:3000
 ```
 
