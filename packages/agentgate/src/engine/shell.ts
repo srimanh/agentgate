@@ -17,6 +17,8 @@ export interface SimpleCommand {
   redirected?: boolean;
   /** Set when a wrapper had flags we do not understand (fail safe -> ask). */
   unknownWrapper?: string;
+  /** The executable contains a shell expansion rather than a fixed name. */
+  dynamicExecutable?: boolean;
 }
 
 /**
@@ -55,6 +57,9 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish
 const SOURCERS = new Set(["source", "."]);
 /** Nested `bash -c` deeper than this is treated as opaque (fail safe). */
 const MAX_DEPTH = 3;
+const EXPANSION = "\u0000";
+const COMMAND_PREFIXES = new Set(["{", "if", "then", "elif", "else", "while", "until", "do", "!"]);
+const COMMAND_ENDS = new Set(["}", "fi", "done"]);
 
 /** `/usr/bin/BASH` -> `bash`, so paths and case cannot dodge a rule. */
 const normalize = (w: string): string => (w.split("/").pop() || w).toLowerCase();
@@ -81,8 +86,9 @@ function unwrap(c: SimpleCommand): SimpleCommand {
   for (;;) {
     while (w.length && /^[A-Za-z_]\w*=/.test(w[0])) w = w.slice(1);
     if (!w.length) return { ...c, words: w };
+    if (w[0].includes(EXPANSION)) return { ...c, words: w, dynamicExecutable: true };
     w = [normalize(w[0]), ...w.slice(1)];
-    const spec = WRAPPERS[w[0]];
+    const spec = Object.hasOwn(WRAPPERS, w[0]) ? WRAPPERS[w[0]] : undefined;
     if (!spec || w.slice(1).some((x) => spec.stop?.includes(x))) return { ...c, words: w };
     const next = skipWrapperArgs(w, spec);
     if (next < 0) return { ...c, words: w, unknownWrapper: w[0] };
@@ -124,16 +130,33 @@ export function newlinesToSeparators(cmd: string): string {
  */
 export function parseCommands(cmd: string): SimpleCommand[] {
   const out: SimpleCommand[] = [{ words: [], piped: false }];
-  for (const t of parse(newlinesToSeparators(cmd))) {
-    if (typeof t === "object" && t !== null && "op" in t) {
+  for (const t of parse(
+    newlinesToSeparators(cmd),
+    (name) => `${EXPANSION}${name ? `{${name}}` : ""}`,
+  )) {
+    const current = out[out.length - 1];
+    if (typeof t === "string") {
+      if (!current.words.length && (COMMAND_PREFIXES.has(t) || COMMAND_ENDS.has(t))) continue;
+      current.words.push(t);
+    } else if ("op" in t) {
+      if (t.op === "glob") {
+        current.words.push(t.pattern);
+        continue;
+      }
       if (t.op === "<<<" || t.op === "<" || t.op === "<(") {
-        out[out.length - 1].redirected = true;
+        current.redirected = true;
         if (t.op !== "<(") continue;
       }
       out.push({ words: [], piped: t.op === "|" || t.op === "|&" });
-    } else if (typeof t === "string") out[out.length - 1].words.push(t);
+    }
   }
-  return out.map(unwrap).filter((c) => c.words.length > 0);
+  return out
+    .map(unwrap)
+    .filter((c) => c.words.length > 0)
+    .map((c) => ({
+      ...c,
+      words: c.words.map((w) => w.replaceAll(EXPANSION, "$")),
+    }));
 }
 
 /** Backwards-compatible word lists. */
@@ -149,9 +172,62 @@ export function inlineScript(words: string[]): string | undefined {
   return words.slice(flagIdx + 1).find((w) => !w.startsWith("-")) ?? "";
 }
 
+const XARGS_VALUE_FLAGS = new Set([
+  "-a",
+  "-d",
+  "-E",
+  "-I",
+  "-L",
+  "-n",
+  "-P",
+  "-s",
+  "--arg-file",
+  "--delimiter",
+  "--eof",
+  "--replace",
+  "--max-lines",
+  "--max-args",
+  "--max-procs",
+  "--max-chars",
+]);
+
+/** Only inspect the program xargs runs, not its option values or the program's arguments. */
+function xargsProgram(words: string[]): string | undefined {
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i];
+    if (word === "--") return words[i + 1];
+    if (word === "-" || !word.startsWith("-")) return word;
+    if (XARGS_VALUE_FLAGS.has(word)) i++;
+  }
+  return undefined;
+}
+
+/** Inline interpreter code is not parsed; known deletion calls require a reviewer. */
+function inlineDeletion(words: string[]): boolean {
+  const [name, ...args] = words;
+  const python = /^python(?:\d+(?:\.\d+)*)?$/.test(name);
+  if (!python && name !== "node") return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--" || !arg.startsWith("-")) break;
+    const flag = python ? /^-c(.*)$/s : /^(?:-e|-p|--eval|--print)(?:=(.*))?$/s;
+    const match = arg.match(flag);
+    if (!match) continue;
+    const code = match[1] || args[i + 1] || "";
+    return python
+      ? /\b(?:remove|unlink|rmdir|removedirs|rmtree)\s*\(/.test(code)
+      : /\b(?:rm|unlink|rmdir)(?:Sync)?\s*\(/.test(code);
+  }
+  return false;
+}
+
 /** Why this command runs code we cannot inspect, or undefined if it does not. */
 function opaqueReason(c: SimpleCommand): string | undefined {
   const name = c.words[0];
+  if (c.dynamicExecutable) return "Executable depends on a shell variable";
+  if (name === "xargs" && normalize(xargsProgram(c.words) ?? "") === "rm")
+    return '"xargs rm" deletes paths supplied at runtime';
+  if (inlineDeletion(c.words)) return `Inline ${name} code may delete files`;
   if (c.unknownWrapper) return `"${c.unknownWrapper}" has options we do not understand`;
   if (name === "eval") return `"eval" runs code we cannot inspect`;
   const reader = SHELLS.has(name) || SOURCERS.has(name);
@@ -176,19 +252,24 @@ const opaque = (reason: string): Decision => ({
 function matches(words: string[], pattern: string): boolean {
   const p = pattern.split(/\s+/);
   if (words[0] !== p[0]) return false;
-  // Every pattern token must appear; flags like -rf also match -fr / -r -f.
+  // Option tokens beyond `--` are operands, not flags.
+  const separator = words.indexOf("--", 1);
+  const options = separator === -1 ? words : words.slice(0, separator);
   return p.slice(1).every((tok) => {
     if (/^-[a-z]+$/i.test(tok)) {
       const flags = new Set(
-        words.filter((w) => /^-[a-z]+$/i.test(w)).flatMap((w) => w.slice(1).split("")),
+        options
+          .slice(1)
+          .filter((w) => /^-[a-z]+$/i.test(w))
+          .flatMap((w) => w.slice(1).split("")),
       );
       return tok
         .slice(1)
         .split("")
         .every((f) => flags.has(f));
     }
-    if (tok === "--force") return words.includes("--force") || words.includes("-f");
-    return words.includes(tok);
+    if (tok === "--force") return options.includes("--force") || options.includes("-f");
+    return (tok.startsWith("-") ? options : words).includes(tok);
   });
 }
 
