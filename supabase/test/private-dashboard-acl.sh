@@ -61,10 +61,21 @@ if sql -f "$migration" >"$work/inherited.log" 2>&1; then
 fi
 grep -q 'still has effective privileges' "$work/inherited.log"
 [[ $(sql -Atc "select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'events'") == 1 ]]
-sql -c 'revoke broader_role from authenticated; drop publication supabase_realtime; create publication supabase_realtime for tables in schema public; grant select on public.events to anon;'
+sql -c 'revoke broader_role from authenticated; revoke all privileges on public.events, public.approvals from service_role; grant service_role to authenticated;'
+if sql -f "$migration" >"$work/service-role.log" 2>&1; then
+  printf 'Expected migration to refuse newly inherited service privileges\n' >&2; exit 1
+fi
+grep -q 'still has effective privileges' "$work/service-role.log"
+[[ $(sql -Atc "select has_table_privilege('service_role', 'public.events', 'SELECT')") == f ]]
+sql -c 'revoke service_role from authenticated; drop publication supabase_realtime; grant select on public.events to anon;'
+if [[ $(sql -Atc 'show server_version_num') -ge 150000 ]]; then
+  sql -c 'create publication supabase_realtime for tables in schema public;'
+else
+  sql -c 'create publication supabase_realtime for all tables;'
+fi
 if sql -f "$migration" >"$work/publication.log" 2>&1; then
-  printf 'Expected migration to refuse a schema-wide publication\n' >&2; exit 1
+  printf 'Expected migration to refuse a broad publication\n' >&2; exit 1
 fi
 grep -q 'Configure supabase_realtime to exclude' "$work/publication.log"
 [[ $(sql -Atc "select has_table_privilege('anon', 'public.events', 'SELECT')") == t ]]
-printf 'PASS: table and column grants revoked; service operations, unrelated grants and publication retained; inherited and schema-wide cases roll back.\n'
+printf 'PASS: table and column grants revoked; service operations, unrelated grants and publication retained; inherited, newly granted service privileges, and broad publication cases roll back.\n'

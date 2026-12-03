@@ -9,6 +9,10 @@ drop policy if exists "read approvals" on public.approvals;
 -- RLS does not mediate every table privilege, and table-level revocation does
 -- not remove independent column grants. Limit changes to these two tables.
 revoke all privileges on table public.events, public.approvals from public, anon, authenticated;
+grant usage on schema public to service_role;
+grant select, insert on table public.events to service_role;
+grant select, insert, update on table public.approvals to service_role;
+
 do $$
 declare
   table_id regclass;
@@ -39,9 +43,6 @@ begin
     end loop;
   end loop;
 end $$;
-grant usage on schema public to service_role;
-grant select, insert on table public.events to service_role;
-grant select, insert, update on table public.approvals to service_role;
 
 -- The dashboard polls the server API. Do not publish changes for these tables.
 do $$
