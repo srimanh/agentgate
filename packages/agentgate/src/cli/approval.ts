@@ -12,7 +12,6 @@ import type { Action, Decision } from "../types.js";
 export const POLL_INTERVAL_MS = 1000;
 export const APPROVAL_REQUEST_TIMEOUT_MS = 5000;
 export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 120;
-export const MAX_CONSECUTIVE_POLL_FAILURES = 3;
 export const MAX_POLL_RETRY_BACKOFF_MS = 4000;
 
 const MAX_INPUT = 4000;
@@ -493,10 +492,6 @@ export async function resolveApproval(
         return decision;
       }
       consecutiveFailures += 1;
-      if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
-        logErr(`[agentgate] approval polling failed (${detail}); asking locally`);
-        return decision;
-      }
       nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, null);
       continue;
     }
@@ -509,12 +504,10 @@ export async function resolveApproval(
     if (pollStatus !== 200) {
       if (TRANSIENT_HTTP_STATUSES.has(pollStatus)) {
         consecutiveFailures += 1;
-        if (consecutiveFailures < MAX_CONSECUTIVE_POLL_FAILURES) {
-          const retryAfterMs =
-            pollStatus === 429 ? parseRetryAfterMs(retryAfterHeader, wallNow()) : null;
-          nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, retryAfterMs);
-          continue;
-        }
+        const retryAfterMs =
+          pollStatus === 429 ? parseRetryAfterMs(retryAfterHeader, wallNow()) : null;
+        nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, retryAfterMs);
+        continue;
       }
       logErr(`[agentgate] approval polling failed (HTTP ${pollStatus}); asking locally`);
       return decision;

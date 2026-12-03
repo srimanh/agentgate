@@ -9,7 +9,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   APPROVAL_REQUEST_TIMEOUT_MS,
   DEFAULT_APPROVAL_TIMEOUT_SECONDS,
-  MAX_CONSECUTIVE_POLL_FAILURES,
   MAX_POLL_RETRY_BACKOFF_MS,
   POLL_INTERVAL_MS,
   resolveApproval,
@@ -181,7 +180,6 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(POLL_INTERVAL_MS).toBe(1000);
     expect(APPROVAL_REQUEST_TIMEOUT_MS).toBe(5000);
     expect(DEFAULT_APPROVAL_TIMEOUT_SECONDS).toBe(120);
-    expect(MAX_CONSECUTIVE_POLL_FAILURES).toBe(3);
     expect(MAX_POLL_RETRY_BACKOFF_MS).toBe(4000);
 
     vi.stubEnv("AGENTGATE_API_URL", "");
@@ -674,18 +672,6 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
           })) as unknown as typeof fetch,
       },
       {
-        label: "GET 500",
-        fn: (async (_u: string, i?: RequestInit) =>
-          i?.method === "POST"
-            ? jsonRes(201, {
-                id: APPROVAL_ID,
-                eventId: EVENT_ID,
-                status: "pending",
-                expiresAt: new Date(c.wallNow() + 60_000).toISOString(),
-              })
-            : jsonRes(500, { error: `leaked ${KEY}` })) as unknown as typeof fetch,
-      },
-      {
         label: "GET mismatched id",
         fn: (async (_u: string, i?: RequestInit) =>
           i?.method === "POST"
@@ -1050,8 +1036,8 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     );
   }, 30000);
 
-  it("recovers from single GET timeout and intermittent network failures with streak reset on pending", async () => {
-    // 1. Single GET timeout -> bounded backoff -> approved (1 POST only)
+  it("recovers from single GET timeout and single network failure to return ALLOW/DENY, and survives >3 consecutive GET failures without premature ASK", async () => {
+    // 1. One GET timeout -> approved -> ALLOW (1 POST only)
     const c1 = makeFakeClock();
     const sleeps1: number[] = [];
     let posts1 = 0;
@@ -1093,7 +1079,41 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(gets1).toBe(2);
     expect(sleeps1).toEqual([1000, 1000]);
 
-    // 2. Temporary network errors (2x) -> 200 pending resets streak -> 2x more network errors -> approved
+    // 2. One GET network failure -> denied -> DENY (1 POST only)
+    const cNet = makeFakeClock();
+    let netPosts = 0;
+    let netGets = 0;
+    const dNet = await resolveApproval(askAction, askDecision, {
+      policyTimeoutSeconds: 30,
+      now: cNet.now,
+      wallNow: cNet.wallNow,
+      sleep: cNet.sleep,
+      fetchFn: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          netPosts++;
+          return jsonRes(201, {
+            id: APPROVAL_ID,
+            eventId: EVENT_ID,
+            status: "pending",
+            expiresAt: new Date(cNet.wallNow() + 30_000).toISOString(),
+          });
+        }
+        netGets++;
+        if (netGets === 1) throw new TypeError("fetch failed");
+        return jsonRes(200, {
+          id: APPROVAL_ID,
+          status: "denied",
+          decidedBy: "sriman",
+          decidedAt: new Date(cNet.wallNow()).toISOString(),
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(dNet.decision).toBe("block");
+    expect(dNet.rule).toBe("approval.denied");
+    expect(netPosts).toBe(1);
+    expect(netGets).toBe(2);
+
+    // 3. >3 consecutive GET failures (5 failures in a row) do NOT return premature ASK; poll #6 recovers to ALLOW, and pending resets backoff
     const c2 = makeFakeClock();
     const sleeps2: number[] = [];
     let posts2 = 0;
@@ -1120,6 +1140,13 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
         if (gets2 === 1) throw new TypeError("fetch failed");
         if (gets2 === 2) throw Object.assign(new Error("socket reset"), { code: "ECONNRESET" });
         if (gets2 === 3) {
+          throw Object.assign(new Error("connect timeout"), {
+            cause: { code: "UND_ERR_CONNECT_TIMEOUT" },
+          });
+        }
+        if (gets2 === 4) throw new DOMException("Timed out", "TimeoutError");
+        if (gets2 === 5) return jsonRes(503, { error: "upstream unavailable" });
+        if (gets2 === 6) {
           return jsonRes(200, {
             id: APPROVAL_ID,
             status: "pending",
@@ -1127,12 +1154,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
             decidedAt: null,
           });
         }
-        if (gets2 === 4) {
-          throw Object.assign(new Error("connect timeout"), {
-            cause: { code: "UND_ERR_CONNECT_TIMEOUT" },
-          });
-        }
-        if (gets2 === 5) throw new DOMException("Timed out", "TimeoutError");
+        if (gets2 === 7) throw new Error("request timeout");
         return jsonRes(200, {
           id: APPROVAL_ID,
           status: "approved",
@@ -1143,9 +1165,9 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     });
     expect(d2.decision).toBe("allow");
     expect(posts2).toBe(1);
-    expect(gets2).toBe(6);
-    // Initial 1s, backoff after #1 (1s), backoff after #2 (2s), reset on #3 (1s), backoff after #4 (1s), backoff after #5 (2s)
-    expect(sleeps2).toEqual([1000, 1000, 2000, 1000, 1000, 2000]);
+    expect(gets2).toBe(8);
+    // Initial 1s, bounded exponential backoff (1s, 2s, 4s, 4s, 4s), reset to 1s after pending, then 1s after #7 timeout
+    expect(sleeps2).toEqual([1000, 1000, 2000, 4000, 4000, 4000, 1000, 1000]);
   });
 
   it("retries transient HTTP 408/429/5xx statuses, honors valid Retry-After without exceeding deadline, and recovers to deny", async () => {
@@ -1167,7 +1189,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
             });
           }
           gets++;
-          if (gets <= 2) return jsonRes(status, { error: "transient" });
+          if (gets <= 4) return jsonRes(status, { error: "transient" });
           return jsonRes(200, {
             id: APPROVAL_ID,
             status: "denied",
@@ -1179,7 +1201,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(d.decision, `HTTP ${status}`).toBe("block");
       expect(d.rule, `HTTP ${status}`).toBe("approval.denied");
       expect(d.reason, `HTTP ${status}`).toContain("sriman");
-      expect(gets, `HTTP ${status}`).toBe(3);
+      expect(gets, `HTTP ${status}`).toBe(5);
     }
 
     // 429 with numeric Retry-After: 3 -> sleeps 3000ms and recovers to deny
@@ -1300,7 +1322,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(cClamp.now() - 10_000).toBe(4000);
   });
 
-  it("handles 120s timeout with transient poll failure via fake timers without extending deadline and rejects late approval", async () => {
+  it("polls continuously through transient GET failures until the original deadline -> DENY, and rejects late approval", async () => {
     // 1. Fake timers: 120s run where poll ~95 suffers 5s request timeout -> recovers and expires at 120s (DENY)
     vi.useFakeTimers();
     let mono = 0;
@@ -1345,12 +1367,47 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(result.rule).toBe("approval.expired");
       expect(posts).toBe(1);
       expect(mono).toBe(120_000);
+
+      // 2. Fake timers: continuous GET 500 / network / timeout failures from poll #1 until 120s deadline -> DENY (never premature ASK)
+      mono = 0;
+      let contPosts = 0;
+      let contGets = 0;
+      const continuousPromise = resolveApproval(askAction, askDecision, {
+        policyTimeoutSeconds: 120,
+        fetchFn: (async (_u: string, init?: RequestInit) => {
+          if (init?.method === "POST") {
+            contPosts++;
+            return jsonRes(201, {
+              id: APPROVAL_ID,
+              eventId: EVENT_ID,
+              status: "pending",
+              expiresAt: new Date(Date.now() + 120_000).toISOString(),
+            });
+          }
+          contGets++;
+          if (contGets % 3 === 1) return jsonRes(500, { error: `leaked ${KEY}` });
+          if (contGets % 3 === 2) throw new TypeError("fetch failed");
+          throw new Error("request timeout");
+        }) as unknown as typeof fetch,
+        sleep: async (ms) => {
+          await new Promise<void>((r) => setTimeout(r, ms));
+          mono += ms;
+        },
+      });
+
+      await vi.advanceTimersByTimeAsync(125_000);
+      const contResult = await continuousPromise;
+      expect(contResult.decision).toBe("block");
+      expect(contResult.rule).toBe("approval.expired");
+      expect(contPosts).toBe(1);
+      expect(contGets).toBeGreaterThan(20);
+      expect(mono).toBe(120_000);
     } finally {
       perfSpy.mockImplementation(origPerfNow);
       vi.useRealTimers();
     }
 
-    // 2. Transient retry succeeded only at/after deadline with "approved" -> late approval rejected (expired DENY)
+    // 3. Transient retry succeeded only at/after deadline with "approved" -> late approval rejected (expired DENY)
     const cLate = makeFakeClock();
     let lateGets = 0;
     const dLate = await resolveApproval(askAction, askDecision, {
@@ -1380,67 +1437,55 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     });
     expect(dLate.decision).toBe("block");
     expect(dLate.rule).toBe("approval.expired");
-
-    // 3. Repeated transient failures across last seconds until deadline -> deadline expiration wins over ASK fallback
-    const cEnd = makeFakeClock();
-    const dEnd = await resolveApproval(askAction, askDecision, {
-      policyTimeoutSeconds: 3,
-      now: cEnd.now,
-      wallNow: cEnd.wallNow,
-      sleep: cEnd.sleep,
-      fetchFn: (async (_u: string, init?: RequestInit) => {
-        if (init?.method === "POST") {
-          return jsonRes(201, {
-            id: APPROVAL_ID,
-            eventId: EVENT_ID,
-            status: "pending",
-            expiresAt: new Date(cEnd.wallNow() + 3000).toISOString(),
-          });
-        }
-        cEnd.advance(1000);
-        return jsonRes(503, { error: "still down" });
-      }) as unknown as typeof fetch,
-    });
-    expect(dEnd.decision).toBe("block");
-    expect(dEnd.rule).toBe("approval.expired");
   });
 
-  it("exhausts retries after 3 consecutive transient failures to preserve ASK, never retries auth/malformed/unexpected errors, and avoids duplicate events", async () => {
-    // 1. Sustained outage (3 consecutive transient errors) -> preserves local ask after 3 GETs, 1 POST
-    const cOutage = makeFakeClock();
-    let posts = 0;
-    let gets = 0;
-    const errs: string[] = [];
-    const dOutage = await resolveApproval(askAction, askDecision, {
-      policyTimeoutSeconds: 60,
-      now: cOutage.now,
-      wallNow: cOutage.wallNow,
-      sleep: cOutage.sleep,
-      stderr: (m) => errs.push(m),
-      fetchFn: (async (_u: string, init?: RequestInit) => {
-        if (init?.method === "POST") {
-          posts++;
-          return jsonRes(201, {
-            id: APPROVAL_ID,
-            eventId: EVENT_ID,
-            status: "pending",
-            expiresAt: new Date(cOutage.wallNow() + 60_000).toISOString(),
-          });
-        }
-        gets++;
+  it("preserves initial POST ASK fallback without retry, logs sanitized errors for non-retryable post-POST responses, and emits no duplicate events", async () => {
+    // 1. Initial POST failure (network / 500 / timeout) -> 1 attempt only, preserves local ASK, redacts key
+    for (const postErr of [
+      () => {
         throw new Error(`request timeout (${KEY})`);
-      }) as unknown as typeof fetch,
-    });
-    expect(dOutage).toEqual(askDecision);
-    expect(posts).toBe(1);
-    expect(gets).toBe(3);
-    expect(errs.join("\n")).not.toContain(KEY);
+      },
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      () => jsonRes(500, { error: "server down" }),
+    ]) {
+      const cPost = makeFakeClock();
+      let posts = 0;
+      let gets = 0;
+      const errs: string[] = [];
+      const d = await resolveApproval(askAction, askDecision, {
+        policyTimeoutSeconds: 60,
+        now: cPost.now,
+        wallNow: cPost.wallNow,
+        sleep: cPost.sleep,
+        stderr: (m) => errs.push(m),
+        fetchFn: (async (_u: string, init?: RequestInit) => {
+          if (init?.method === "POST") {
+            posts++;
+            return postErr();
+          }
+          gets++;
+          return jsonRes(200, {});
+        }) as unknown as typeof fetch,
+      });
+      expect(d).toEqual(askDecision);
+      expect(posts).toBe(1);
+      expect(gets).toBe(0);
+      expect(errs.length).toBeGreaterThan(0);
+      expect(errs.join("\n")).not.toContain(KEY);
+    }
 
-    // 2. Auth (401/403), 404, malformed 200 JSON, and unexpected programming TypeError -> 0 retries (1 GET total)
+    // 2. Auth (401/403), 404, 302 redirect, malformed 200 JSON, and unexpected TypeError -> 0 retries, non-silent stderr
     for (const badGet of [
       () => jsonRes(401, { error: "unauthorized" }),
       () => jsonRes(403, { error: "forbidden" }),
       () => jsonRes(404, { error: "not found" }),
+      () =>
+        new Response("", {
+          status: 302,
+          headers: { location: "https://evil.example/steal" },
+        }),
       () => new Response("{not-json", { status: 200 }),
       () => {
         throw new TypeError("Cannot read properties of undefined (reading 'status')");
@@ -1449,12 +1494,13 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       const c = makeFakeClock();
       let pCount = 0;
       let gCount = 0;
+      const errs: string[] = [];
       const d = await resolveApproval(askAction, askDecision, {
         policyTimeoutSeconds: 60,
         now: c.now,
         wallNow: c.wallNow,
         sleep: c.sleep,
-        stderr: () => {},
+        stderr: (m) => errs.push(m),
         fetchFn: (async (_u: string, init?: RequestInit) => {
           if (init?.method === "POST") {
             pCount++;
@@ -1472,9 +1518,10 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(d).toEqual(askDecision);
       expect(pCount).toBe(1);
       expect(gCount).toBe(1);
+      expect(errs.join("\n")).toContain("asking locally");
     }
 
-    // 3. runHook -> resolveApproval retry recovery & exhaustion both skip sendEvent (no duplicate events)
+    // 3. runHook -> resolveApproval retry recovery & continuous-failure timeout skip sendEvent (0 duplicate events)
     const cwd = makeTempRepo();
     const reportMock = vi.fn().mockResolvedValue(undefined);
     const outChunks: string[] = [];
@@ -1494,6 +1541,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
         });
       });
       const cHook = makeFakeClock();
+      let hookPosts = 0;
       let hookGets = 0;
       await runHook(
         (action, decision, opts) =>
@@ -1504,6 +1552,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
             sleep: cHook.sleep,
             fetchFn: (async (_u: string, init?: RequestInit) => {
               if (init?.method === "POST") {
+                hookPosts++;
                 return jsonRes(201, {
                   id: APPROVAL_ID,
                   eventId: EVENT_ID,
@@ -1512,7 +1561,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
                 });
               }
               hookGets++;
-              if (hookGets === 1) throw new TypeError("fetch failed");
+              if (hookGets <= 4) throw new TypeError("fetch failed");
               return jsonRes(200, {
                 id: APPROVAL_ID,
                 status: "approved",
@@ -1523,6 +1572,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
           }),
         reportMock,
       );
+      expect(hookPosts).toBe(1);
       expect(reportMock).not.toHaveBeenCalled();
       expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("allow");
     } finally {

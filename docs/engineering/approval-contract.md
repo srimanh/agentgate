@@ -75,9 +75,9 @@ Block Kit message to `SLACK_CHANNEL_ID`:
 ## 5. Hook behaviour (CLI-ASK)
 
 - On `ask` and `AGENTGATE_API_URL` set: `POST`, then poll `GET` every 1 s until not `pending`.
-- Transient `GET` poll failures (request timeouts, genuine network errors, HTTP `408`/`429`/`500`/`502`/`503`/`504`) retry up to 3 consecutive failures with bounded backoff (honoring valid `Retry-After` on `429`) clamped strictly to the original deadline; failure count resets on any valid `200` `pending` response.
-- `approved` -> allow; `denied` or `expired` -> deny with reason (late approvals past deadline are rejected as expired).
-- `POST` failures, auth/redirect/malformed responses, or sustained `GET` outages after retry exhaustion fall back to Claude Code's local `ask` (never allow).
+- Transient `GET` poll failures (request timeouts, genuine network errors, HTTP `408`/`429`/`500`/`502`/`503`/`504`) keep retrying with bounded backoff (honoring valid `Retry-After` on `429`) until the original approval deadline, never returning premature local `ask`; backoff resets on any valid `200` `pending` response.
+- `approved` -> allow; `denied` or `expired` (including deadline expiration after transient `GET` failures or late approvals) -> deny with reason.
+- Initial `POST` unreachable/failure falls back to Claude Code's local `ask` (never retried, never allow); non-transient post-`POST` `GET` failures (auth, redirects, malformed payloads) log stderr diagnostics without retrying.
 
 ## Mocking
 
