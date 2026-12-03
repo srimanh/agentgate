@@ -19,7 +19,7 @@ import { WhyItHappens } from "@/components/landing/v2/WhyItHappens";
 import { Footer } from "@/components/landing/v4/Footer";
 import { Scenes } from "@/components/landing/v4/Scenes";
 import { Statement } from "@/components/landing/v4/Statement";
-import { Chapter, Stack } from "@/components/landing/v5/Stack";
+import { Chapter } from "@/components/landing/v5/Stack";
 import { GridBackground, SectionLabel, Stat, Terminal, Ticker } from "@/components/ui";
 import { site } from "@/lib/site";
 
@@ -32,7 +32,6 @@ function external(href: string) {
 export default function Home() {
   return (
     <>
-      <Stack />
       <SmoothScroll />
       <ScrollFx />
       <Motion />
@@ -149,31 +148,31 @@ export default function Home() {
           </div>
         </Chapter>
 
-        <Chapter tone="paper" hold={false}>
+        <Chapter tone="paper" from="night">
           <CaseFile />
         </Chapter>
         <Chapter tone="paper">
           <Evidence />
         </Chapter>
-        <Chapter tone="night">
+        <Chapter tone="night" from="paper">
           <WhyItHappens />
         </Chapter>
-        <Chapter tone="paper" hold={false}>
+        <Chapter tone="paper" from="night">
           <Statement />
         </Chapter>
-        <Chapter tone="night" hold={false}>
+        <Chapter tone="night" from="paper">
           <section aria-labelledby="how" data-chapter="night" className="ag-night">
             <HowItWorks />
           </section>
         </Chapter>
-        <Chapter tone="paper">
+        <Chapter tone="paper" from="night">
           <Verdicts />
         </Chapter>
         <Chapter tone="paper">
           <HumanLoop />
           <PolicyCode />
         </Chapter>
-        <Chapter tone="night">
+        <Chapter tone="night" from="paper">
           <Install />
         </Chapter>
         <Chapter tone="night">
@@ -185,10 +184,10 @@ export default function Home() {
         <Chapter tone="night">
           <CompareChapter />
         </Chapter>
-        <Chapter tone="paper">
+        <Chapter tone="paper" from="night">
           <Manifesto />
         </Chapter>
-        <Chapter tone="night" hold={false}>
+        <Chapter tone="night" from="paper">
           <Footer />
         </Chapter>
       </main>

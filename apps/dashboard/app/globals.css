@@ -1077,8 +1077,6 @@ body {
    sticky card; the next one slides up over it while it shrinks, rounds and darkens. */
 .stk {
   position: relative;
-  min-height: 100vh;
-  min-height: 100svh;
   display: flex;
   flex-direction: column;
 }
@@ -1091,42 +1089,24 @@ body {
 .stk-night {
   background: #050505;
 }
-.stk-shade {
-  display: none;
-}
-.stk-on .stk {
-  position: sticky;
-  overflow: clip;
-  --k: var(--cov, 0);
-  transform: scale(calc(1 - var(--k) * 0.1));
-  border-radius: calc(var(--k) * 40px);
-}
-.stk-on .stk-shade {
+.v4-tear svg {
   display: block;
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  pointer-events: none;
-  background: #000;
-  opacity: calc(var(--k) * 0.55);
 }
-/* the card arriving casts a soft edge onto the one beneath */
-.stk-on .stk + .stk {
-  box-shadow: 0 -24px 60px -20px rgb(0 0 0 / 0.55);
+
+/* Evidence cards slide in from the sides (left half from left, right half from right). */
+.fx-arm[data-fx="slide-l"]:not(.fx-on) {
+  opacity: 0.001;
+  transform: translateX(-60px);
 }
-@media (min-width: 1024px) {
-  .stk-on .stk-hold {
-    margin-bottom: 35vh;
-  }
+.fx-arm[data-fx="slide-r"]:not(.fx-on) {
+  opacity: 0.001;
+  transform: translateX(60px);
 }
-@media (max-width: 1023px) {
-  .stk-on .stk {
-    transform: scale(calc(1 - var(--k) * 0.06));
-    border-radius: calc(var(--k) * 24px);
-  }
-}
-html.stk-on body {
-  background: #000;
+[data-fx="slide-l"],
+[data-fx="slide-r"] {
+  transition:
+    opacity 0.7s ease-out var(--d, 0ms),
+    transform 0.8s cubic-bezier(0.2, 0.9, 0.2, 1) var(--d, 0ms);
 }
 
 /* Hero entrance: words rise in on first paint (CSS only, no blocking overlay). */

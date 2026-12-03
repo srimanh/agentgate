@@ -28,8 +28,8 @@ export function Evidence() {
             <Tilt
               as="li"
               key={c.id}
-              data-fx="rise"
-              style={{ ["--d" as string]: `${i * 90}ms` }}
+              data-fx={i < 2 ? "slide-l" : "slide-r"}
+              style={{ ["--d" as string]: `${(i < 2 ? 1 - i : i - 2) * 120}ms` }}
               className="group relative flex flex-col border-line bg-bg max-sm:[&:not(:last-child)]:border-b-2 sm:max-lg:[&:nth-child(-n+2)]:border-b-2 sm:max-lg:odd:border-r-2 lg:[&:not(:last-child)]:border-r-2"
             >
               <p className="ag-tag flex justify-between border-b-2 border-line px-4 py-2.5">
