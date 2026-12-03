@@ -358,11 +358,92 @@ const block = (rule: string, reason: string): Decision => ({
   risk: "high",
 });
 
+const PROVIDER_ENV: Record<string, string> = {
+  OPENAI_API_KEY: "api.openai.com",
+  ANTHROPIC_API_KEY: "api.anthropic.com",
+  GEMINI_API_KEY: "generativelanguage.googleapis.com",
+  GOOGLE_API_KEY: "generativelanguage.googleapis.com",
+  GITHUB_TOKEN: "api.github.com",
+  GH_TOKEN: "api.github.com",
+};
+const PROVIDER_TOKEN =
+  /\$\{?(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GITHUB_TOKEN|GH_TOKEN)(?!\w)\}?|(?<![\w-])sk-(?:ant-)?[\w-]{16,}|(?<!\w)AIza[\w-]{30,}|(?<!\w)(?:gh[pousr]_|github_pat_)[\w]{20,}/g;
+
+/** Telemetry must not copy recognized inline credentials into audit or Slack payloads. */
+export function redactProviderCredentials(text: string): string {
+  return text.replace(PROVIDER_TOKEN, (token) => (token.startsWith("$") ? token : "[REDACTED]"));
+}
+
+function providerHost(token: string): string | undefined {
+  if (token.startsWith("$")) return PROVIDER_ENV[token.replace(/[${}]/g, "")];
+  if (token.startsWith("sk-ant-")) return "api.anthropic.com";
+  if (token.startsWith("sk-")) return "api.openai.com";
+  if (token.startsWith("AIza")) return "generativelanguage.googleapis.com";
+  return "api.github.com";
+}
+
+/** Narrow exception: one literal HTTPS URL and one matching credential header. */
+function directProviderRequest(cmd: string, tokens: string[], policy: Policy): boolean {
+  if (tokens.length !== 1 || /[\r\n`]|\$\(/.test(cmd)) return false;
+  // Never exempt requests that also access files, dump the environment, or use another secret.
+  if (
+    PROC_ENVIRON.test(cmd) ||
+    segmentReadsSecret(cmd, [...policy.rules.secrets.sensitive_files, ...BUILTIN_SENSITIVE])
+  )
+    return false;
+  const words = parse(cmd, (name) => `\${${name}}`);
+  if (
+    !words.every((w): w is string => typeof w === "string") ||
+    words[0] !== "curl" ||
+    words[1] !== "-q"
+  )
+    return false;
+  const token = tokens[0];
+  const expected = providerHost(token);
+  const headerToken = token.startsWith("$") ? `\${${token.replace(/[${}]/g, "")}}` : token;
+  let dest: string | undefined;
+  let headers = 0;
+  // curl only disables implicit .curlrc options when -q is its first argument.
+  for (let i = 2; i < words.length; i++) {
+    const word = words[i];
+    if (word === "-H" || word === "--header") {
+      const header = words[++i] ?? "";
+      const value = /^(?:authorization: +bearer +|x-api-key: +|x-goog-api-key: +)(\S+)$/i.exec(
+        header,
+      )?.[1];
+      // A variable must be inside a double-quoted header to avoid shell word splitting.
+      if (
+        value !== headerToken ||
+        ++headers !== 1 ||
+        (token.startsWith("$") && !cmd.includes(`"${header.replace(headerToken, token)}"`))
+      )
+        return false;
+    } else if (
+      ["--silent", "--show-error", "--fail", "-s", "-S", "-f", "-sS", "-fsS"].includes(word)
+    ) {
+      continue;
+    } else {
+      if (dest || !/^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#][^\s\\$[\]{}]*)?$/i.test(word))
+        return false;
+      dest = word;
+    }
+  }
+  return headers === 1 && dest !== undefined && new URL(dest).hostname === expected;
+}
+
 /** Secret plus sender: block unless every destination is allowed. */
 function exfiltration(cmd: string, policy: Policy): Decision | null {
   if (gistsSecret(cmd, policy))
     return block("secrets.exfiltration", "Secret file published as a gist");
-  if (!readsSecret(cmd, policy) || !hasSender(cmd)) return null;
+  const providerTokens = Array.from(cmd.matchAll(PROVIDER_TOKEN), (match) => match[0]);
+  if ((!providerTokens.length && !readsSecret(cmd, policy)) || !hasSender(cmd)) return null;
+  if (providerTokens.length) {
+    if (directProviderRequest(cmd, providerTokens, policy)) return null;
+    return block(
+      "secrets.exfiltration",
+      "Use curl -q with one HTTPS URL on the credential’s own API host and no redirects",
+    );
+  }
   const allowed = policy.rules.secrets.allowed_domains;
   if (DYNAMIC_DNS.test(cmd))
     return block("secrets.exfiltration", "Secret data sent in a DNS name (unknown destination)");

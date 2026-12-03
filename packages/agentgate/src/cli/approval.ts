@@ -8,6 +8,7 @@
  */
 import { performance } from "node:perf_hooks";
 import type { Action, Decision } from "../types.js";
+import { redactProviderCredentials } from "../engine/secrets.js";
 
 export const POLL_INTERVAL_MS = 1000;
 export const APPROVAL_REQUEST_TIMEOUT_MS = 5000;
@@ -114,7 +115,7 @@ export function validateApiConfig(): ApprovalConfigResult {
 
 /** Trim `input` by code points so serialized JSON remains under the 16KB server limit. */
 function buildApprovalPayload(action: Action, decision: Decision): string | null {
-  let chars = Array.from(action.input).slice(0, MAX_INPUT);
+  let chars = Array.from(redactProviderCredentials(action.input)).slice(0, MAX_INPUT);
   for (;;) {
     const body = JSON.stringify({
       sessionId: action.sessionId,
