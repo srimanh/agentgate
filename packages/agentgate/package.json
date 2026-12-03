@@ -1,5 +1,5 @@
 {
-  "name": "agentgate",
+  "name": "@srimanh/agentgate",
   "version": "0.1.0",
   "description": "Runtime firewall for AI coding agents. Block destructive actions before they run.",
   "type": "module",
@@ -14,6 +14,9 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

@@ -11,6 +11,7 @@ import {
 import { useEvents, useVerdictCounts } from "@/lib/use-live";
 import { hasBrowserDb } from "@/lib/supabase-browser";
 import { demoEvents } from "@/lib/demo";
+import { site } from "@/lib/site";
 import { ApprovalsPanel } from "./ApprovalsPanel";
 import { ConnectionIndicator } from "./ConnectionIndicator";
 import { FeedFilters } from "./FeedFilters";
@@ -96,10 +97,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
         {!loaded && live.status !== "offline" ? (
           <FeedSkeleton />
         ) : rows.length === 0 ? (
-          <Empty
-            title="No agent actions yet."
-            hint="Run `npx agentgate init` in a repo, then let your agent work. Rows appear here the moment they are checked."
-          />
+          <Empty title="No agent actions yet." hint={site.installNotice} />
         ) : shown.length === 0 ? (
           <Empty
             title="Nothing matches these filters."

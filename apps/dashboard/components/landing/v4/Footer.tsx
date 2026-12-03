@@ -34,6 +34,17 @@ export function Footer() {
               ★ Star on GitHub
             </a>
           </div>
+          <p className="mt-3 text-xs text-muted">
+            {site.installNotice}{" "}
+            <a
+              href={`${site.repo}#development`}
+              target="_blank"
+              rel="noreferrer"
+              className="underline hover:text-text"
+            >
+              Development setup ↗
+            </a>
+          </p>
         </div>
         <nav aria-label="Footer">
           <ul className="grid grid-cols-2 gap-x-8">

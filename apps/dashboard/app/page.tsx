@@ -121,6 +121,17 @@ export default function Home() {
                     Open dashboard →
                   </Link>
                 </div>
+                <p className="hero-fade mt-3 text-xs text-muted">
+                  {site.installNotice}{" "}
+                  <a
+                    href={`${site.repo}#quick-start`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-text"
+                  >
+                    Development setup ↗
+                  </a>
+                </p>
                 <dl className="mt-auto flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-5 max-lg:mt-12">
                   {site.metrics.map((m) => (
                     <Stat key={m.label} label={m.label} value={m.value} />

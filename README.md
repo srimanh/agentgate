@@ -42,24 +42,43 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 
 ## Quick start
 
+> npm distribution is coming soon. See the development setup guide for local installation.
+
 ```bash
-# Once published to npm, or after installing the local tarball (npm install ./agentgate-0.1.0.tgz)
-npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
-npx agentgate test --sql "DROP TABLE users"
+# Requires Node.js >= 20
+git clone https://github.com/srimanh/agentgate.git
+cd agentgate
+npm install
+npm run build -w packages/agentgate
+node packages/agentgate/dist/cli/index.js init   # writes agentgate.yaml + direct .claude/settings.json hook
+node packages/agentgate/dist/cli/index.js test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json`. Everyone who pulls the repo is protected.
+Commit `agentgate.yaml` and `.claude/settings.json`. Within this repository, `init` registers `node packages/agentgate/dist/cli/index.js hook` (and in external consumer projects with `@srimanh/agentgate` installed locally, `node node_modules/@srimanh/agentgate/dist/cli/index.js hook`) with no registry lookups during tool execution.
+
+### Remote human approvals & telemetry (optional)
+
+Local `allow`, `ask`, and `block` rules work with zero credentials. To stream audit events to the dashboard and route `ask` decisions to Slack, set in your local shell (never commit keys):
+
+```bash
+export AGENTGATE_API_URL=https://agentgate-killswitch.vercel.app
+export AGENTGATE_PROJECT_KEY=<obtain-via-DM-from-project-owner>
+```
+
+### Migrating legacy hook configs (Migration / Historical)
+
+Earlier prototypes wrote `"command": "npx agentgate hook"` in `.claude/settings.json`. Re-running `agentgate init` upgrades standalone legacy `npx agentgate hook` entries in place to invoke the verified installed CLI directly (`node node_modules/@srimanh/agentgate/dist/cli/index.js hook` in consumer repositories, or `node packages/agentgate/dist/cli/index.js hook` in this monorepo) while preserving matchers, `PostToolUse` hooks, unrelated `PreToolUse` hooks, unrelated settings, and valid timeouts. Custom wrapped commands (e.g. `echo ok && npx agentgate hook`) are left intact for manual review.
 
 ### Verify the hook locally (no Claude Code account required)
 
 Test the installed `PreToolUse` hook with simulated JSON payloads on `stdin`:
 
 ```bash
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | npx --no-install agentgate hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | node packages/agentgate/dist/cli/index.js hook
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"AgentGate [default]: No rule matched"}}
 
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | npx --no-install agentgate hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | node packages/agentgate/dist/cli/index.js hook
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentGate [shell.rm-rf]: \"rm -rf\" is blocked"}}
 ```
 
@@ -116,7 +135,8 @@ agentgate/
 ```bash
 npm install
 npm run ci                       # format, lint, typecheck, test
-npm run test:coverage -w agentgate
+npm run test:coverage -w packages/agentgate
+npm run build -w packages/agentgate
 npm run dev -w dashboard         # http://localhost:3000
 ```
 

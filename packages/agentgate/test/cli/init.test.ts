@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, it, expect } from "vitest";
-import { InitError, runInit } from "../../src/cli/init.js";
+import {
+  InitError,
+  DIRECT_HOOK_COMMAND,
+  resolveLocalInstallation,
+  runInit,
+} from "../../src/cli/init.js";
 import { loadPolicy, templatePath } from "../../src/policy.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -66,7 +71,7 @@ describe("agentgate init (CLI-1)", () => {
         PreToolUse: [
           {
             matcher: "*",
-            hooks: [{ type: "command", command: "npx agentgate hook", timeout: 130 }],
+            hooks: [{ type: "command", command: DIRECT_HOOK_COMMAND, timeout: 130 }],
           },
         ],
       },
@@ -121,7 +126,7 @@ describe("agentgate init (CLI-1)", () => {
     });
     expect(settings.hooks.PreToolUse[1].hooks[0]).toEqual({
       type: "command",
-      command: "npx agentgate hook",
+      command: DIRECT_HOOK_COMMAND,
       timeout: 130,
     });
   });
@@ -179,7 +184,7 @@ describe("agentgate init (CLI-1)", () => {
       const settingsPath = join(dir, ".claude", "settings.json");
       const hookEntry: Record<string, unknown> = {
         type: "command",
-        command: "npx agentgate hook",
+        command: DIRECT_HOOK_COMMAND,
         statusMessage: "Checking AgentGate policy",
       };
       if (initialTimeout !== undefined) hookEntry.timeout = initialTimeout;
@@ -206,7 +211,7 @@ describe("agentgate init (CLI-1)", () => {
       expect(parsed.hooks.PreToolUse[0].matcher).toBe("Bash|Write");
       expect(parsed.hooks.PreToolUse[0].hooks[0]).toEqual({
         type: "command",
-        command: "npx agentgate hook",
+        command: DIRECT_HOOK_COMMAND,
         statusMessage: "Checking AgentGate policy",
         timeout: expectedTimeout,
       });
@@ -217,6 +222,50 @@ describe("agentgate init (CLI-1)", () => {
       expect(readFileSync(settingsPath, "utf8")).toBe(secondBefore);
     },
   );
+
+  it("migrates standalone legacy npx agentgate hook while preserving valid timeouts, matchers, and idempotency", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify(
+        {
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: "Bash|Write",
+                hooks: [
+                  {
+                    type: "command",
+                    command: "npx agentgate hook",
+                    statusMessage: "Checking AgentGate policy",
+                    timeout: 1200,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    runInit(dir);
+    const afterFirst = readFileSync(settingsPath, "utf8");
+    const parsed = JSON.parse(afterFirst);
+    expect(parsed.hooks.PreToolUse[0].matcher).toBe("Bash|Write");
+    expect(parsed.hooks.PreToolUse[0].hooks[0]).toEqual({
+      type: "command",
+      command: DIRECT_HOOK_COMMAND,
+      statusMessage: "Checking AgentGate policy",
+      timeout: 1200,
+    });
+
+    runInit(dir);
+    expect(readFileSync(settingsPath, "utf8")).toBe(afterFirst);
+  });
 
   it("upgrades existing hook on policy increase and preserves larger timeout on decrease", () => {
     const dir = makeTempRepo();
@@ -291,7 +340,7 @@ describe("agentgate init (CLI-1)", () => {
     const parsed = JSON.parse(readFileSync(settingsPath, "utf8"));
     expect(parsed.hooks.PreToolUse).toHaveLength(2);
     expect(parsed.hooks.PreToolUse[0].hooks).toEqual([
-      { type: "command", command: "npx --no-install agentgate hook", timeout: 130 },
+      { type: "command", command: DIRECT_HOOK_COMMAND, timeout: 130 },
       { type: "command", command: 'echo "agentgate hook"' },
       { type: "prompt", command: "npx agentgate hook", prompt: "check" },
     ]);
@@ -299,6 +348,225 @@ describe("agentgate init (CLI-1)", () => {
       { type: "command", command: "agentgate", args: ["hook"], timeout: 130 },
       { type: "command", command: "grep agentgate hook README.md", timeout: 15 },
     ]);
+  });
+
+  it("handles missing installations explicitly without claiming protection is active, and rejects unrelated agentgate package", () => {
+    const dir = makeTempRepo();
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", private: true }));
+    // Simulate unrelated `agentgate` package in node_modules (not `@srimanh/agentgate`)
+    mkdirSync(join(dir, "node_modules", "agentgate", "dist", "cli"), { recursive: true });
+    writeFileSync(
+      join(dir, "node_modules", "agentgate", "package.json"),
+      JSON.stringify({ name: "agentgate", version: "0.16.0" }),
+    );
+    writeFileSync(join(dir, "node_modules", "agentgate", "dist", "cli", "index.js"), "");
+
+    expect(resolveLocalInstallation(dir).installed).toBe(false);
+    expect(resolveLocalInstallation(dir).unrelatedAgentgateInstalled).toBe(true);
+
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(args.join(" "));
+    try {
+      runInit(dir, { installMissing: false });
+    } finally {
+      console.log = origLog;
+    }
+
+    const out = logs.join("\n");
+    expect(out).not.toContain("Every agent in this repo is now guarded");
+    expect(out).toContain("Policy protection is NOT active");
+    expect(out).toContain('found unrelated "agentgate" package');
+    const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe(DIRECT_HOOK_COMMAND);
+  });
+
+  it("installs pinned @srimanh/agentgate into consumer devDependencies when package.json exists and verifies installation", () => {
+    const dir = makeTempRepo();
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "consumer", private: true }));
+    const installCalls: string[] = [];
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(args.join(" "));
+    try {
+      runInit(dir, {
+        installRunner: (cwd, spec) => {
+          installCalls.push(spec);
+          mkdirSync(join(cwd, "node_modules", "@srimanh", "agentgate", "dist", "cli"), {
+            recursive: true,
+          });
+          writeFileSync(
+            join(cwd, "node_modules", "@srimanh", "agentgate", "package.json"),
+            JSON.stringify({ name: "@srimanh/agentgate", version: "0.1.0" }),
+          );
+          writeFileSync(
+            join(cwd, "node_modules", "@srimanh", "agentgate", "dist", "cli", "index.js"),
+            "",
+          );
+          return true;
+        },
+      });
+    } finally {
+      console.log = origLog;
+    }
+
+    expect(installCalls).toEqual(["@srimanh/agentgate@0.1.0"]);
+    expect(logs.join("\n")).toContain("Every agent in this repo is now guarded");
+    const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe(DIRECT_HOOK_COMMAND);
+  });
+
+  it("preserves PostToolUse, unrelated PreToolUse matchers, other hooks, and unrelated top-level settings on legacy migration", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify(
+        {
+          env: { CUSTOM_FLAG: "keep-me" },
+          permissions: { allow: ["Read(**)"] },
+          hooks: {
+            PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "npm test" }] }],
+            PreToolUse: [
+              {
+                matcher: "Bash|Write",
+                hooks: [
+                  { type: "command", command: "npx agentgate hook", timeout: 1200 },
+                  { type: "command", command: "echo user-pre-hook", timeout: 45 },
+                ],
+              },
+              {
+                matcher: "Edit",
+                hooks: [{ type: "command", command: "prettier --check ." }],
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    runInit(dir, { installMissing: false });
+    const migrated = JSON.parse(readFileSync(settingsPath, "utf8"));
+    expect(migrated).toEqual({
+      env: { CUSTOM_FLAG: "keep-me" },
+      permissions: { allow: ["Read(**)"] },
+      hooks: {
+        PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "npm test" }] }],
+        PreToolUse: [
+          {
+            matcher: "Bash|Write",
+            hooks: [
+              { type: "command", command: DIRECT_HOOK_COMMAND, timeout: 1200 },
+              { type: "command", command: "echo user-pre-hook", timeout: 45 },
+            ],
+          },
+          {
+            matcher: "Edit",
+            hooks: [{ type: "command", command: "prettier --check ." }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("preserves ambiguous wrapped legacy hooks without deleting user commands or duplicating entries", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify(
+        {
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: "Bash",
+                hooks: [
+                  {
+                    type: "command",
+                    command: "echo audit && npx agentgate hook",
+                    timeout: 200,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(args.join(" "));
+    try {
+      runInit(dir, { installMissing: false });
+    } finally {
+      console.log = origLog;
+    }
+
+    const parsed = JSON.parse(readFileSync(settingsPath, "utf8"));
+    expect(parsed.hooks.PreToolUse).toHaveLength(1);
+    expect(parsed.hooks.PreToolUse[0].hooks[0]).toEqual({
+      type: "command",
+      command: "echo audit && npx agentgate hook",
+      timeout: 200,
+    });
+    expect(logs.join("\n")).toContain("custom/wrapped AgentGate hook preserved");
+  });
+
+  it("warns that manual action is required instead of claiming protection is active when wrapped legacy hooks remain alongside local install", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    mkdirSync(join(dir, "node_modules", "@srimanh", "agentgate", "dist", "cli"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(dir, "node_modules", "@srimanh", "agentgate", "package.json"),
+      JSON.stringify({ name: "@srimanh/agentgate", version: "0.1.0" }),
+    );
+    writeFileSync(
+      join(dir, "node_modules", "@srimanh", "agentgate", "dist", "cli", "index.js"),
+      "",
+    );
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [
+                {
+                  type: "command",
+                  command: "echo audit && npx agentgate hook",
+                  timeout: 200,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(args.join(" "));
+    try {
+      runInit(dir);
+    } finally {
+      console.log = origLog;
+    }
+
+    const out = logs.join("\n");
+    expect(out).toContain("custom/wrapped AgentGate hook preserved");
+    expect(out).toContain("Manual action required:");
+    expect(out).not.toContain("Every agent in this repo is now guarded");
   });
 
   it.each([
