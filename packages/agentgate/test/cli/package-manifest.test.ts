@@ -9,7 +9,7 @@ const pkgRoot = resolve(here, "../..");
 const repoRoot = resolve(pkgRoot, "../..");
 
 describe("REL-1 npm package manifest", () => {
-  it("exposes the agentgate bin under the agentgate-guard package with required files", () => {
+  it("exposes the agentgate bin under the @srimanh/agentgate package with required files", () => {
     const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")) as {
       name: string;
       bin: Record<string, string>;
@@ -18,7 +18,7 @@ describe("REL-1 npm package manifest", () => {
       engines?: { node?: string };
     };
 
-    expect(pkg.name).toBe("agentgate-guard");
+    expect(pkg.name).toBe("@srimanh/agentgate");
     expect(pkg.bin).toEqual({ agentgate: "dist/cli/index.js" });
     expect(pkg.publishConfig?.access).toBe("public");
     expect(pkg.engines?.node).toBe(">=20");
@@ -34,12 +34,13 @@ describe("REL-1 npm package manifest", () => {
     expect(MONOREPO_HOOK_COMMAND).toBe(`node packages/agentgate/${pkg.bin.agentgate} hook`);
   });
 
-  it("wires workspace dependents to agentgate-guard", () => {
+  it("wires workspace dependents to @srimanh/agentgate", () => {
     const dashboardPkg = JSON.parse(
       readFileSync(join(repoRoot, "apps", "dashboard", "package.json"), "utf8"),
     ) as { dependencies?: Record<string, string> };
 
-    expect(dashboardPkg.dependencies?.["agentgate-guard"]).toBe("*");
+    expect(dashboardPkg.dependencies?.["@srimanh/agentgate"]).toBe("*");
     expect(dashboardPkg.dependencies?.agentgate).toBeUndefined();
+    expect(dashboardPkg.dependencies?.["agentgate-guard"]).toBeUndefined();
   });
 });

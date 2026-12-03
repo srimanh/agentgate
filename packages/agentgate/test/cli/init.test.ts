@@ -353,7 +353,7 @@ describe("agentgate init (CLI-1)", () => {
   it("handles missing installations explicitly without claiming protection is active, and rejects unrelated agentgate package", () => {
     const dir = makeTempRepo();
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", private: true }));
-    // Simulate unrelated `agentgate` package in node_modules (not `agentgate-guard`)
+    // Simulate unrelated `agentgate` package in node_modules (not `@srimanh/agentgate`)
     mkdirSync(join(dir, "node_modules", "agentgate", "dist", "cli"), { recursive: true });
     writeFileSync(
       join(dir, "node_modules", "agentgate", "package.json"),
@@ -381,7 +381,7 @@ describe("agentgate init (CLI-1)", () => {
     expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe(DIRECT_HOOK_COMMAND);
   });
 
-  it("installs pinned agentgate-guard into consumer devDependencies when package.json exists and verifies installation", () => {
+  it("installs pinned @srimanh/agentgate into consumer devDependencies when package.json exists and verifies installation", () => {
     const dir = makeTempRepo();
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "consumer", private: true }));
     const installCalls: string[] = [];
@@ -392,15 +392,15 @@ describe("agentgate init (CLI-1)", () => {
       runInit(dir, {
         installRunner: (cwd, spec) => {
           installCalls.push(spec);
-          mkdirSync(join(cwd, "node_modules", "agentgate-guard", "dist", "cli"), {
+          mkdirSync(join(cwd, "node_modules", "@srimanh", "agentgate", "dist", "cli"), {
             recursive: true,
           });
           writeFileSync(
-            join(cwd, "node_modules", "agentgate-guard", "package.json"),
-            JSON.stringify({ name: "agentgate-guard", version: "0.1.0" }),
+            join(cwd, "node_modules", "@srimanh", "agentgate", "package.json"),
+            JSON.stringify({ name: "@srimanh/agentgate", version: "0.1.0" }),
           );
           writeFileSync(
-            join(cwd, "node_modules", "agentgate-guard", "dist", "cli", "index.js"),
+            join(cwd, "node_modules", "@srimanh", "agentgate", "dist", "cli", "index.js"),
             "",
           );
           return true;
@@ -410,10 +410,66 @@ describe("agentgate init (CLI-1)", () => {
       console.log = origLog;
     }
 
-    expect(installCalls).toEqual(["agentgate-guard@0.1.0"]);
+    expect(installCalls).toEqual(["@srimanh/agentgate@0.1.0"]);
     expect(logs.join("\n")).toContain("Every agent in this repo is now guarded");
     const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
     expect(settings.hooks.PreToolUse[0].hooks[0].command).toBe(DIRECT_HOOK_COMMAND);
+  });
+
+  it("preserves PostToolUse, unrelated PreToolUse matchers, other hooks, and unrelated top-level settings on legacy migration", () => {
+    const dir = makeTempRepo();
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    const settingsPath = join(dir, ".claude", "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify(
+        {
+          env: { CUSTOM_FLAG: "keep-me" },
+          permissions: { allow: ["Read(**)"] },
+          hooks: {
+            PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "npm test" }] }],
+            PreToolUse: [
+              {
+                matcher: "Bash|Write",
+                hooks: [
+                  { type: "command", command: "npx agentgate hook", timeout: 1200 },
+                  { type: "command", command: "echo user-pre-hook", timeout: 45 },
+                ],
+              },
+              {
+                matcher: "Edit",
+                hooks: [{ type: "command", command: "prettier --check ." }],
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    runInit(dir, { installMissing: false });
+    const migrated = JSON.parse(readFileSync(settingsPath, "utf8"));
+    expect(migrated).toEqual({
+      env: { CUSTOM_FLAG: "keep-me" },
+      permissions: { allow: ["Read(**)"] },
+      hooks: {
+        PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "npm test" }] }],
+        PreToolUse: [
+          {
+            matcher: "Bash|Write",
+            hooks: [
+              { type: "command", command: DIRECT_HOOK_COMMAND, timeout: 1200 },
+              { type: "command", command: "echo user-pre-hook", timeout: 45 },
+            ],
+          },
+          {
+            matcher: "Edit",
+            hooks: [{ type: "command", command: "prettier --check ." }],
+          },
+        ],
+      },
+    });
   });
 
   it("preserves ambiguous wrapped legacy hooks without deleting user commands or duplicating entries", () => {
