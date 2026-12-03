@@ -8,13 +8,12 @@
  */
 import { performance } from "node:perf_hooks";
 import type { Action, Decision } from "../types.js";
-import { redactProviderCredentials } from "../engine/secrets.js";
+import { auditFields } from "./audit.js";
 
 export const POLL_INTERVAL_MS = 1000;
 export const APPROVAL_REQUEST_TIMEOUT_MS = 5000;
 export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 120;
 
-const MAX_INPUT = 4000;
 const MAX_BODY_BYTES = 16 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_STATUSES = new Set(["pending", "approved", "denied", "expired"]);
@@ -115,19 +114,10 @@ export function validateApiConfig(): ApprovalConfigResult {
 
 /** Trim `input` by code points so serialized JSON remains under the 16KB server limit. */
 function buildApprovalPayload(action: Action, decision: Decision): string | null {
-  let chars = Array.from(redactProviderCredentials(action.input)).slice(0, MAX_INPUT);
+  const fields = auditFields(action, decision);
+  let chars = Array.from(fields.input);
   for (;;) {
-    const body = JSON.stringify({
-      sessionId: action.sessionId,
-      user: action.user,
-      tool: action.tool,
-      input: chars.join(""),
-      ...(action.target !== undefined ? { target: action.target } : {}),
-      decision: decision.decision,
-      rule: decision.rule,
-      reason: decision.reason,
-      risk: decision.risk,
-    });
+    const body = JSON.stringify({ ...fields, input: chars.join("") });
     if (Buffer.byteLength(body, "utf8") <= MAX_BODY_BYTES) return body;
     if (chars.length === 0) return null;
     chars = chars.slice(0, Math.floor(chars.length / 2));

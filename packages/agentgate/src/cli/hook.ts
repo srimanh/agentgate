@@ -164,8 +164,8 @@ export function evaluateHook(
       return { action, decision: decideSql(action, input, policy), approvalTimeoutSeconds };
     }
     return { action, decision: decide(action, policy), approvalTimeoutSeconds };
-  } catch (e) {
-    return { action, decision: failSafe((e as Error).message) };
+  } catch {
+    return { action, decision: failSafe("policy or action evaluation failed") };
   }
 }
 

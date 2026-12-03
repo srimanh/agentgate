@@ -3,10 +3,7 @@
  * Never throws into the agent's path: callers swallow errors (see ADR 0002).
  */
 import type { Action, Decision } from "../types.js";
-import { redactProviderCredentials } from "../engine/secrets.js";
-
-/** Keep payloads well under the server's 16KB limit so long commands are still audited. */
-const MAX_INPUT = 4000;
+import { auditFields } from "./audit.js";
 
 /**
  * Bounded provisional timeout for telemetry POSTs (ms).
@@ -27,11 +24,7 @@ export async function sendEvent(a: Action, d: Decision): Promise<void> {
         "content-type": "application/json",
         "x-agentgate-key": process.env.AGENTGATE_PROJECT_KEY ?? "",
       },
-      body: JSON.stringify({
-        ...a,
-        ...d,
-        input: Array.from(redactProviderCredentials(a.input)).slice(0, MAX_INPUT).join(""),
-      }),
+      body: JSON.stringify(auditFields(a, d)),
       signal: controller.signal,
     });
     // Cancel unread response body so underlying sockets are released immediately.

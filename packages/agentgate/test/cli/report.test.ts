@@ -228,9 +228,10 @@ describe("reporting and hook resilience (CLI-3)", () => {
     expect((seenBody?.input as string).length).toBe(4000);
   });
 
-  it("omits credential-bearing URLs from the serialized event", async () => {
-    const key = "sk-synthetic012345678901";
-    const encoded = key.replace(/^s/, "%73");
+  it.each([
+    "https://fixture:placeholder@example.test/",
+    "https://example.test/?key=%73k-synthetic012345678901&other=%ZZ",
+  ])("omits credential-bearing URL and untrusted metadata from the event", async (fixtureUrl) => {
     let body = "";
     const { url } = await startServer((req, res) => {
       req.setEncoding("utf8");
@@ -243,17 +244,17 @@ describe("reporting and hook resilience (CLI-3)", () => {
     });
     process.env.AGENTGATE_API_URL = url;
     await sendEvent(
-      { ...sampleAction, input: `curl 'https://example.test/?key=${encoded}'` },
+      { ...sampleAction, target: "private-target-fixture", input: `curl '${fixtureUrl}'` },
       {
         decision: "block",
         rule: "secrets.url-credential",
-        reason: "Credential in URL",
+        reason: `Credential in ${fixtureUrl}`,
         risk: "high",
       },
     );
     expect(JSON.parse(body).input).toContain("[REDACTED");
-    expect(body).not.toContain(encoded);
-    expect(body).not.toContain(key);
+    expect(body).not.toContain(fixtureUrl);
+    expect(body).not.toContain("private-target-fixture");
   });
 
   it("7-9. aborts a hanging server cleanly at the bounded reporting timeout", async () => {

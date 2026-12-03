@@ -86,7 +86,10 @@ const safeDecode = (s: string): string => {
   try {
     return decodeURIComponent(s);
   } catch {
-    return s;
+    // Even malformed escapes elsewhere must not hide ASCII credential prefixes.
+    return s.replace(/%([0-7][\da-f])/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
   }
 };
 
@@ -126,11 +129,14 @@ function entropyCandidates(host: string, rest: string): string[] {
 
 /** True when a URL's host, path, query or fragment holds something that looks like a key. */
 export function urlHasCredential(url: string): boolean {
-  const decoded = decodeFully(url);
-  if (decoded === undefined) return true;
-  const m = decoded.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#]*)(.*)$/is);
-  const host = m ? m[1] : "";
-  const rest = m ? m[2] : decoded;
+  const parts = url.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/is);
+  const [, authority = "", path = "", query = "", fragment = ""] = parts ?? [];
+  if (authority.includes("@")) return true;
+  const decoded = (parts ? [authority, path, query, fragment] : ["", url]).map(decodeFully);
+  if (decoded.some((part) => part === undefined)) return true;
+  const host = decoded[0] ?? "";
+  if (host.includes("@")) return true;
+  const rest = decoded.slice(1).join("");
   if (CREDENTIAL_PATTERNS.some((p) => p.test(host + " " + rest))) return true;
   const named = rest.match(CRED_PARAM);
   if (named && /^[A-Za-z0-9/+=_-]{20,}$/.test(named[1])) return true;
@@ -375,7 +381,13 @@ export function redactProviderCredentials(text: string): string {
   // Omit the whole input when a URL contains credentials: percent decoding and
   // shell dequoting do not preserve a safe mapping back to the original span.
   if (hasCredentialUrl(text)) return "[REDACTED: credential-bearing URL]";
-  return text.replace(PROVIDER_TOKEN, (token) => (token.startsWith("$") ? token : "[REDACTED]"));
+  const redacted = text.replace(PROVIDER_TOKEN, (token) =>
+    token.startsWith("$") ? token : "[REDACTED]",
+  );
+  if (parsedProviderTokens(redacted).some((token) => !token.startsWith("$"))) {
+    return "[REDACTED: credential in parsed input]";
+  }
+  return redacted;
 }
 
 function providerHost(token: string): string | undefined {
@@ -446,10 +458,20 @@ function directProviderRequest(cmd: string, tokens: string[], policy: Policy): b
 function exfiltration(cmd: string, policy: Policy): Decision | null {
   if (gistsSecret(cmd, policy))
     return block("secrets.exfiltration", "Secret file published as a gist");
-  const providerTokens = Array.from(cmd.matchAll(PROVIDER_TOKEN), (match) => match[0]);
-  if ((!providerTokens.length && !readsSecret(cmd, policy)) || !hasSender(cmd)) return null;
-  if (providerTokens.length) {
-    if (directProviderRequest(cmd, providerTokens, policy)) return null;
+  const rawTokens = Array.from(cmd.matchAll(PROVIDER_TOKEN), (match) => match[0]);
+  const parsedTokens = parsedProviderTokens(cmd);
+  const canonical = (token: string) => (token.startsWith("$") ? token.replace(/[{}]/g, "") : token);
+  const providerTokens = new Map(
+    [...parsedTokens, ...rawTokens].map((token) => [canonical(token), token]),
+  );
+  if ((!providerTokens.size && !readsSecret(cmd, policy)) || !hasSender(cmd)) return null;
+  if (providerTokens.size) {
+    if (
+      rawTokens.length === 1 &&
+      providerTokens.size === 1 &&
+      directProviderRequest(cmd, rawTokens, policy)
+    )
+      return null;
     return block(
       "secrets.exfiltration",
       "Use curl -q with one HTTPS URL on the credential’s own API host and no redirects",
@@ -465,6 +487,19 @@ function exfiltration(cmd: string, policy: Policy): Decision | null {
     "secrets.exfiltration",
     `Secret data sent to ${unknown.join(", ") || "an unknown destination"}`,
   );
+}
+
+function parsedProviderTokens(text: string): string[] {
+  if (!/["'\\]/.test(text)) return [];
+  try {
+    return parse(newlinesToSeparators(text), (key) => `$${key}`).flatMap((word) =>
+      typeof word === "string"
+        ? Array.from(word.matchAll(PROVIDER_TOKEN), (match) => match[0])
+        : [],
+    );
+  } catch {
+    return [];
+  }
 }
 
 /** Check raw URL spans and URLs assembled from adjacent shell-quoted fragments. */
