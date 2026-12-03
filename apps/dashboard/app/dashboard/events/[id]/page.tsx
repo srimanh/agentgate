@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { GridBackground } from "@/components/ui";
 import { EventDetail } from "@/components/dashboard/EventDetail";
+import { LogoutButton } from "@/components/dashboard/LogoutButton";
 import { demoEvents } from "@/lib/demo";
 import { isEventId } from "@/lib/feed";
 
@@ -45,13 +46,14 @@ export default async function EventPage({
   return (
     <main className="relative mx-auto min-h-screen max-w-5xl px-4 py-8 sm:px-8">
       <GridBackground />
-      <nav className="mb-10">
+      <nav className="mb-10 flex items-center justify-between gap-4">
         <Link
           href={isDemo ? "/dashboard?demo=1" : "/dashboard"}
           className="ag-label hover:text-text"
         >
           ← Live feed
         </Link>
+        <LogoutButton />
       </nav>
       <EventDetail id={id} demo={isDemo} />
     </main>

@@ -32,7 +32,6 @@ Utilities: `.ag-label` (11px mono uppercase, `tracking-label`), `.ag-grain`, `.a
 | `Ticker`         | Marquee of strings; pauses on hover; duplicate copy hidden from screen readers.               |
 | `SectionLabel`   | `01 / INDEX` style numbered heading with trailing rule.                                       |
 | `GridBackground` | Fixed decorative grid + film grain. Place once per page.                                      |
-| `BootScreen`     | One-time per session boot overlay. Click / any key skips. Never shown under reduced motion.   |
 
 ```tsx
 import { Badge, Terminal } from "@/components/ui";
@@ -77,7 +76,6 @@ Terminal: every line is laid out from the start (hidden until reached) so height
 - Effects start only after `load` + `requestIdleCallback` (`lib/idle.ts → afterIdle`): OGL shader, Lenis, GSAP ScrollTrigger, terminal replay.
 - OGL shader: 30fps cap, DPR ≤ 1.5, paused off-screen/hidden. Skipped (static `.ag-gate-static` fallback) on coarse pointer, width < 768, reduced motion, Save-Data, `hardwareConcurrency ≤ 4`, no WebGL.
 - `NumberTicker` and `Terminal` render final values on the server; animation writes DOM `textContent` directly, never React state per frame.
-- `BootScreen` is a pure-CSS overlay above already-rendered content; a `<head>` script hides it on repeat visits / reduced motion before first paint.
 - No `framer-motion` on `/` (CSS keyframes `ag-stamp`, `ag-slide`, `ag-fade-*`). gsap/lenis/ogl load as separate async chunks.
 - Budget: Lighthouse mobile perf ≥ 85, TBT < 300ms, CLS 0.
 
@@ -101,7 +99,7 @@ Fonts: `font-cond` Archivo Narrow (uppercase chapter headlines), `font-serif` Ne
 
 Building blocks (`components/landing/v2/Paper.tsx`): `PaperChapter`, `FileTag` (`[CASE_01]` row), `Headline`, `Note` (marker annotation), `Src` (source link: every factual claim needs one), `BoxIcon`. `.ag-rubber` = rubber stamp; `.ag-paper-tex` = ruled paper texture.
 
-Chapters: Boot → Hero (night) → Case file 01 Replit (paper, timeline) → Evidence board (paper, 4 cases) → Root cause numbers + CISO quote (night) → How it works (night, pinned) → Verdicts (paper) → `LiveChapter` slot (night; renders `components/landing/Playground.tsx` / `Proof.tsx` if they exist, else nothing) → Slack approvals (paper, phone) → Policy YAML (paper) → Install (night) → Manifesto (paper) → footer. Incident data + sources: `lib/incidents.ts`.
+Chapters (v5: each is a sticky stacked card, `components/landing/v5/Stack.tsx`; the next slides up while the previous scales to 0.9, rounds and darkens): Hero (night) → Case file 01 Replit (paper, timeline) → Evidence board (paper, 4 cases) → Root cause numbers + CISO quote (night) → How it works (night, pinned) → Verdicts (paper) → `LiveChapter` slot (night; renders `components/landing/Playground.tsx` / `Proof.tsx` if they exist, else nothing) → Slack approvals (paper, phone) → Policy YAML (paper) → Install (night) → Manifesto (paper) → footer. Incident data + sources: `lib/incidents.ts`.
 
 ### Scroll FX (`ScrollFx.tsx`, no extra JS libs)
 
