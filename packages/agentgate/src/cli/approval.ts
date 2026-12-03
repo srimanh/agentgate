@@ -12,11 +12,30 @@ import type { Action, Decision } from "../types.js";
 export const POLL_INTERVAL_MS = 1000;
 export const APPROVAL_REQUEST_TIMEOUT_MS = 5000;
 export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 120;
+export const MAX_CONSECUTIVE_POLL_FAILURES = 3;
+export const MAX_POLL_RETRY_BACKOFF_MS = 4000;
 
 const MAX_INPUT = 4000;
 const MAX_BODY_BYTES = 16 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_STATUSES = new Set(["pending", "approved", "denied", "expired"]);
+const TRANSIENT_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+const RETRYABLE_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+const TRANSIENT_ERR_MSG_RE =
+  /\b(?:request timeout|timeout|timed out|aborted|network error|socket hang up|fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|ehostunreach)\b/i;
 
 export interface ApprovalApiConfig {
   baseUrl: string;
@@ -56,14 +75,16 @@ interface GetApprovalResponse {
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
-const sanitizeText = (s: string, maxLen = 120): string =>
-  Array.from(s)
+const sanitizeText = (s: string, maxLen = 120, secret?: string): string => {
+  const redacted = secret ? s.split(secret).join("[redacted]") : s;
+  return Array.from(redacted)
     .map((ch) => {
       const code = ch.charCodeAt(0);
       return code < 0x20 || code === 0x7f ? " " : ch;
     })
     .join("")
     .slice(0, maxLen);
+};
 
 export const hasApprovalApiUrl = (): boolean =>
   Boolean((process.env.AGENTGATE_API_URL ?? "").trim());
@@ -194,12 +215,94 @@ function parseGetResponse(rawText: string, expectedId: string): GetApprovalRespo
   };
 }
 
+class RedirectResponseError extends Error {
+  constructor(status: number) {
+    super(`unexpected HTTP redirect (${status})`);
+    this.name = "RedirectResponseError";
+  }
+}
+
+function extractErrorCode(err: unknown): string | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const direct = (err as { code?: unknown }).code;
+  if (typeof direct === "string") return direct;
+  const cause = (err as { cause?: unknown }).cause;
+  if (cause && typeof cause === "object") {
+    const nested = (cause as { code?: unknown }).code;
+    if (typeof nested === "string") return nested;
+  }
+  return undefined;
+}
+
+/**
+ * Classify genuine transient transport/timeout errors while refusing to retry
+ * redirects or unexpected programming errors.
+ */
+function isTransientPollError(err: unknown): boolean {
+  if (err instanceof RedirectResponseError) return false;
+  if (
+    err instanceof SyntaxError ||
+    err instanceof ReferenceError ||
+    err instanceof RangeError ||
+    err instanceof URIError ||
+    err instanceof EvalError
+  ) {
+    return false;
+  }
+  if (
+    typeof DOMException !== "undefined" &&
+    err instanceof DOMException &&
+    (err.name === "AbortError" || err.name === "TimeoutError" || err.name === "NetworkError")
+  ) {
+    return true;
+  }
+  if (!(err instanceof Error)) return false;
+  const code = extractErrorCode(err);
+  if (code && RETRYABLE_NETWORK_CODES.has(code)) return true;
+  if (err instanceof TypeError) {
+    return /\b(?:fetch|network|socket|connect|reset|timeout|undici)\b/i.test(err.message);
+  }
+  if (err.name === "AbortError" || err.name === "TimeoutError") return true;
+  return TRANSIENT_ERR_MSG_RE.test(err.message);
+}
+
+/** Parse HTTP Retry-After delta-seconds or HTTP-date into non-negative milliseconds. */
+function parseRetryAfterMs(rawHeader: string | null, wallNowMs: number): number | null {
+  if (!rawHeader) return null;
+  const trimmed = rawHeader.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number.parseInt(trimmed, 10);
+    if (!Number.isSafeInteger(seconds) || seconds < 0) return null;
+    const ms = seconds * 1000;
+    return Number.isSafeInteger(ms) ? ms : null;
+  }
+  const targetMs = Date.parse(trimmed);
+  if (!Number.isFinite(targetMs)) return null;
+  return Math.max(0, targetMs - wallNowMs);
+}
+
+function computeRetryDelayMs(
+  pollIntervalMs: number,
+  consecutiveFailures: number,
+  retryAfterMs: number | null,
+): number {
+  const backoff = Math.min(
+    pollIntervalMs * 2 ** (consecutiveFailures - 1),
+    MAX_POLL_RETRY_BACKOFF_MS,
+  );
+  if (retryAfterMs !== null) {
+    return retryAfterMs > 0 ? retryAfterMs : backoff;
+  }
+  return backoff;
+}
+
 async function fetchBoundedText(
   fetchFn: typeof fetch,
   url: string,
   init: RequestInit,
   timeoutMs: number,
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; retryAfter: string | null }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("request timeout")), timeoutMs);
   try {
@@ -210,10 +313,11 @@ async function fetchBoundedText(
     });
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel().catch(() => undefined);
-      throw new Error(`unexpected HTTP redirect (${res.status})`);
+      throw new RedirectResponseError(res.status);
     }
     const text = await res.text();
-    return { status: res.status, text };
+    const retryAfter = res.headers?.get?.("retry-after") ?? null;
+    return { status: res.status, text, retryAfter };
   } finally {
     clearTimeout(timer);
   }
@@ -323,7 +427,8 @@ export async function resolveApproval(
     if (now() >= localDeadline) {
       return expiredDecision(decision, "Approval timed out while waiting for server");
     }
-    const detail = e instanceof Error ? sanitizeText(e.message) : "network error";
+    const detail =
+      e instanceof Error ? sanitizeText(e.message, 120, cfg.config.projectKey) : "network error";
     logErr(`[agentgate] approval creation unavailable (${detail}); asking locally`);
     return decision;
   }
@@ -338,13 +443,17 @@ export async function resolveApproval(
   const effectiveDeadline = Math.min(localDeadline, now() + serverRemaining);
   const isExpiredNow = () => now() >= effectiveDeadline || wallNow() >= serverExpWall;
 
+  let consecutiveFailures = 0;
+  let nextWaitMs = pollIntervalMs;
+
   while (!isExpiredNow()) {
     const remainingBeforeSleep = Math.min(effectiveDeadline - now(), serverExpWall - wallNow());
     if (remainingBeforeSleep <= 0) {
       return expiredDecision(decision, "Approval timed out waiting for human decision");
     }
 
-    await sleep(Math.min(pollIntervalMs, remainingBeforeSleep));
+    await sleep(Math.min(nextWaitMs, remainingBeforeSleep));
+    nextWaitMs = pollIntervalMs;
     if (isExpiredNow()) {
       return expiredDecision(decision, "Approval timed out waiting for human decision");
     }
@@ -356,6 +465,7 @@ export async function resolveApproval(
 
     let pollStatus = 0;
     let pollText = "";
+    let retryAfterHeader: string | null = null;
     try {
       const res = await fetchBoundedText(
         fetchFn,
@@ -371,13 +481,24 @@ export async function resolveApproval(
       );
       pollStatus = res.status;
       pollText = res.text;
+      retryAfterHeader = res.retryAfter;
     } catch (e) {
       if (isExpiredNow()) {
         return expiredDecision(decision, "Approval timed out while polling");
       }
-      const detail = e instanceof Error ? sanitizeText(e.message) : "network error";
-      logErr(`[agentgate] approval polling failed (${detail}); asking locally`);
-      return decision;
+      const detail =
+        e instanceof Error ? sanitizeText(e.message, 120, cfg.config.projectKey) : "network error";
+      if (!isTransientPollError(e)) {
+        logErr(`[agentgate] approval polling failed (${detail}); asking locally`);
+        return decision;
+      }
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+        logErr(`[agentgate] approval polling failed (${detail}); asking locally`);
+        return decision;
+      }
+      nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, null);
+      continue;
     }
 
     // Check deadline immediately after consuming body so late approvals are rejected.
@@ -386,6 +507,15 @@ export async function resolveApproval(
     }
 
     if (pollStatus !== 200) {
+      if (TRANSIENT_HTTP_STATUSES.has(pollStatus)) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures < MAX_CONSECUTIVE_POLL_FAILURES) {
+          const retryAfterMs =
+            pollStatus === 429 ? parseRetryAfterMs(retryAfterHeader, wallNow()) : null;
+          nextWaitMs = computeRetryDelayMs(pollIntervalMs, consecutiveFailures, retryAfterMs);
+          continue;
+        }
+      }
       logErr(`[agentgate] approval polling failed (HTTP ${pollStatus}); asking locally`);
       return decision;
     }
@@ -395,6 +525,7 @@ export async function resolveApproval(
       logErr("[agentgate] invalid approval status payload; asking locally");
       return decision;
     }
+    consecutiveFailures = 0;
 
     if (polled.status === "approved") {
       const by = polled.decidedBy ? sanitizeText(polled.decidedBy, 60) : null;
