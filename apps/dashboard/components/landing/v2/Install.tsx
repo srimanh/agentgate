@@ -6,9 +6,9 @@ import { site } from "@/lib/site";
 const STEPS = [
   {
     n: "01",
-    t: "Install the hook",
-    c: "npx agentgate-guard init",
-    d: "Installs agentgate-guard, writes agentgate.yaml, and registers the Claude Code pre-tool hook.",
+    t: "Build locally",
+    c: site.install,
+    d: `${site.installNotice} Run \`node packages/agentgate/dist/cli/index.js init\` in your repo.`,
   },
   {
     n: "02",
@@ -88,6 +88,7 @@ export function Install() {
             Star on GitHub ↗
           </a>
         </div>
+        <p className="mt-4 text-xs text-muted">{site.installNotice}</p>
       </div>
     </section>
   );

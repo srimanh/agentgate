@@ -42,14 +42,20 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 
 ## Quick start
 
+> npm distribution is coming soon. See the development setup guide for local installation.
+
 ```bash
 # Requires Node.js >= 20
-npx agentgate-guard init     # installs agentgate-guard, writes agentgate.yaml + .claude/settings.json hook
-agentgate test --sql "DROP TABLE users"
+git clone https://github.com/srimanh/agentgate.git
+cd agentgate
+npm install
+npm run build -w packages/agentgate
+node packages/agentgate/dist/cli/index.js init   # writes agentgate.yaml + direct .claude/settings.json hook
+node packages/agentgate/dist/cli/index.js test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json` (plus `package.json` / lockfile if updated). Everyone who pulls the repo is protected via the direct installed hook (`node node_modules/agentgate-guard/dist/cli/index.js hook`) with no registry lookups during tool execution.
+Commit `agentgate.yaml` and `.claude/settings.json`. Within this repository, `init` registers `node packages/agentgate/dist/cli/index.js hook` (and in external consumer projects with `@srimanh/agentgate` installed locally, `node node_modules/@srimanh/agentgate/dist/cli/index.js hook`) with no registry lookups during tool execution.
 
 ### Remote human approvals & telemetry (optional)
 
@@ -60,25 +66,23 @@ export AGENTGATE_API_URL=https://agentgate-killswitch.vercel.app
 export AGENTGATE_PROJECT_KEY=<obtain-via-DM-from-project-owner>
 ```
 
-### Migrating legacy `npx agentgate hook` configs
+### Migrating legacy hook configs (Migration / Historical)
 
-Earlier prototypes wrote `"command": "npx agentgate hook"` in `.claude/settings.json`. Because `agentgate` on npm belongs to a different project, re-run `npx agentgate-guard init` to upgrade standalone legacy hooks in place to `node node_modules/agentgate-guard/dist/cli/index.js hook` while preserving matchers, valid timeouts, and unrelated hooks. Custom wrapped commands (e.g. `echo ok && npx agentgate hook`) are left intact for manual review.
+Earlier prototypes wrote `"command": "npx agentgate hook"` in `.claude/settings.json`. Re-running `agentgate init` upgrades standalone legacy `npx agentgate hook` entries in place to invoke the verified installed CLI directly (`node node_modules/@srimanh/agentgate/dist/cli/index.js hook` in consumer repositories, or `node packages/agentgate/dist/cli/index.js hook` in this monorepo) while preserving matchers, `PostToolUse` hooks, unrelated `PreToolUse` hooks, unrelated settings, and valid timeouts. Custom wrapped commands (e.g. `echo ok && npx agentgate hook`) are left intact for manual review.
 
 ### Verify the hook locally (no Claude Code account required)
 
 Test the installed `PreToolUse` hook with simulated JSON payloads on `stdin`:
 
 ```bash
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | node packages/agentgate/dist/cli/index.js hook
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"AgentGate [default]: No rule matched"}}
 
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | node packages/agentgate/dist/cli/index.js hook
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentGate [shell.rm-rf]: \"rm -rf\" is blocked"}}
 ```
 
 If `.claude/settings.json` contains malformed JSON or invalid `hooks` structure, `agentgate init` exits non-zero without modifying files—fix `.claude/settings.json` and re-run `init`.
-
-_(Note: Public npm distribution of `agentgate-guard` is pending final release approval; pre-release testing uses local `npm pack` tarballs.)_
 
 ## What it catches
 
@@ -131,8 +135,8 @@ agentgate/
 ```bash
 npm install
 npm run ci                       # format, lint, typecheck, test
-npm run test:coverage -w agentgate-guard
-npm run build -w agentgate-guard
+npm run test:coverage -w packages/agentgate
+npm run build -w packages/agentgate
 npm run dev -w dashboard         # http://localhost:3000
 ```
 

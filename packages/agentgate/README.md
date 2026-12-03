@@ -1,36 +1,40 @@
-# agentgate-guard (`agentgate` CLI)
+# @srimanh/agentgate (`agentgate` CLI)
 
 Runtime firewall for AI coding agents. Checks every action **before** it runs and decides **allow**, **ask** (human approval) or **block**.
 
-- **npm package**: `agentgate-guard`
+- **Provisional npm package**: `@srimanh/agentgate` (scope ownership verification & publishing pending)
 - **CLI executable**: `agentgate`
 - **Node.js requirement**: `>= 20`
 
+> npm distribution is coming soon. See the development setup guide for local installation.
+
 ```bash
-# One-command setup (public npm once published, or local tarball via AGENTGATE_INSTALL_SOURCE=./agentgate-guard-0.1.0.tgz)
-npx agentgate-guard init
+# Local installation from source (or from a local tarball built with `npm pack`)
+npm install
+npm run build -w packages/agentgate
+node packages/agentgate/dist/cli/index.js init
 ```
 
-This creates `agentgate.yaml` (default rules), ensures `agentgate-guard@0.1.0` is installed in `devDependencies` when `package.json` is present (pass `--no-install` to skip modifying `package.json`), and registers a direct Claude Code `PreToolUse` hook (`node node_modules/agentgate-guard/dist/cli/index.js hook`) in `.claude/settings.json` with an explicit `timeout` in seconds (`Math.ceil(approval.timeout_seconds) + 10`, `130` by default). Running the hook invokes the verified local `agentgate-guard` installation directly with zero npm registry lookups and never runs the unrelated `agentgate` npm package.
+This creates `agentgate.yaml` (default rules) and registers a direct Claude Code `PreToolUse` hook (`node node_modules/@srimanh/agentgate/dist/cli/index.js hook` when installed as a project dependency, or `node packages/agentgate/dist/cli/index.js hook` inside the source monorepo) in `.claude/settings.json` with an explicit `timeout` in seconds (`Math.ceil(approval.timeout_seconds) + 10`, `130` by default). Running the hook invokes the verified local installation directly with zero npm registry lookups and zero reliance on any temporary `npx` cache.
 
-If `agentgate-guard` is not installed locally in the target directory (e.g., no `package.json` or `--no-install`), `init` warns explicitly that protection is not active until `npm install -D agentgate-guard@0.1.0` completes. Existing `.claude/settings.json` entries for legacy `npx agentgate hook` are migrated idempotently when standalone (while larger user-configured timeouts, matchers, custom wrapped commands, and unrelated hooks remain preserved). If `.claude/settings.json` or `agentgate.yaml` already exists with invalid JSON/YAML or an invalid `approval.timeout_seconds`, `init` exits non-zero without modifying files.
+If `@srimanh/agentgate` is not installed locally in the target directory (e.g., no `package.json` or `--no-install`), `init` warns explicitly that protection is not active until local installation completes. Existing `.claude/settings.json` entries for legacy `npx agentgate hook` are migrated idempotently when standalone (while larger user-configured timeouts, `PostToolUse` hooks, unrelated `PreToolUse` matchers/hooks, unrelated settings, and custom wrapped commands remain preserved). If `.claude/settings.json` or `agentgate.yaml` already exists with invalid JSON/YAML or an invalid `approval.timeout_seconds`, `init` exits non-zero without modifying files.
 
 ### Verify locally without a Claude Code account
 
 ```bash
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | node node_modules/@srimanh/agentgate/dist/cli/index.js hook
 # -> permissionDecision: "allow"
 
-echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
+echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tmp"}}' | node node_modules/@srimanh/agentgate/dist/cli/index.js hook
 # -> permissionDecision: "deny"
 ```
 
-### Migrating from legacy `npx agentgate hook`
+### Migrating from legacy `npx agentgate hook` (Historical / Migration Only)
 
-Re-run `npx agentgate-guard init` in repositories that still have `"command": "npx agentgate hook"` in `.claude/settings.json`, or replace it manually with:
+Re-run `agentgate init` in repositories that still have `"command": "npx agentgate hook"` in `.claude/settings.json`, or replace it manually with:
 
 ```text
-node node_modules/agentgate-guard/dist/cli/index.js hook
+node node_modules/@srimanh/agentgate/dist/cli/index.js hook
 ```
 
 ## Commands
@@ -103,7 +107,7 @@ Fifteen opt-in packs for risks that exist because agents now drive real platform
 ## Programmatic use
 
 ```ts
-import { decide, loadPolicy } from "agentgate-guard";
+import { decide, loadPolicy } from "@srimanh/agentgate";
 
 decide({ tool: "sql", input: "DROP TABLE users", sessionId: "s1", user: "ravi" }, loadPolicy());
 // { decision: "block", rule: "sql.no-drop", reason: "DROP table is not allowed", risk: "high" }
@@ -122,7 +126,7 @@ When `agentgate hook` returns `ask` on a guarded action (for example a write to 
 
 ```bash
 # Simulated PreToolUse check for a production SQL write (payload is never executed)
-echo '{"session_id":"s1","tool_name":"mcp__prod-db__query","tool_input":{"sql":"DELETE FROM users WHERE id = 1"}}' | node node_modules/agentgate-guard/dist/cli/index.js hook
+echo '{"session_id":"s1","tool_name":"mcp__prod-db__query","tool_input":{"sql":"DELETE FROM users WHERE id = 1"}}' | node node_modules/@srimanh/agentgate/dist/cli/index.js hook
 ```
 
 ## Design
@@ -133,11 +137,11 @@ Rules decide; AI only explains. On any internal error AgentGate asks a human; it
 
 - **Lazy SQL parser loading**: `node-sql-parser` is loaded lazily via `createRequire` only when SQL inspection runs, avoiding ~191 ms of startup cost on shell, file, and HTTP hook checks while still failing safe (`ask`) if the parser fails to load.
 - **Stdout-first reporting & bounded timeout**: `agentgate hook` writes the PreToolUse JSON decision to `stdout` before awaiting best-effort `POST /api/events` telemetry (`REPORT_TIMEOUT_MS = 400` ms, lowered from 1500 ms). Callers reading `stdout` receive the decision immediately (`~224 ms` subprocess `stdout` time in local Linux testing) while process exit waits at most the bounded timeout window for telemetry to flush (`~647 ms` total on a hanging endpoint). Requests taking longer than 400 ms (e.g., slow networks or cold TLS handshakes) are aborted and dropped cleanly without altering `allow`, `ask`, or `block` decisions.
-- **Benchmarking (`scripts/bench-hook.mjs`)**: Run `npm run build -w agentgate-guard && node ../../scripts/bench-hook.mjs` from `packages/agentgate` (or `node scripts/bench-hook.mjs` from repo root) to measure 50 sequential built-CLI subprocess runs using `performance.now()` and nearest-rank `p95`. Note that empty Node.js subprocess spawn on the test host (`v22.22.1`, Linux x64) already measures `152.51–177.29 ms` avg (`210.37–257.85 ms` p95); lazy-loading improved safe Bash CLI latency from `485.25 ms` avg (`596.45 ms` p95) to `258.64 ms` avg (`348.65 ms` p95), whereas in-process `evaluateHook()` runs in `21.24 ms` cold and `1.48 ms` warm avg.
+- **Benchmarking (`scripts/bench-hook.mjs`)**: Run `npm run build -w packages/agentgate && node ../../scripts/bench-hook.mjs` from `packages/agentgate` (or `node scripts/bench-hook.mjs` from repo root) to measure 50 sequential built-CLI subprocess runs using `performance.now()` and nearest-rank `p95`. Note that empty Node.js subprocess spawn on the test host (`v22.22.1`, Linux x64) already measures `152.51–177.29 ms` avg (`210.37–257.85 ms` p95); lazy-loading improved safe Bash CLI latency from `485.25 ms` avg (`596.45 ms` p95) to `258.64 ms` avg (`348.65 ms` p95), whereas in-process `evaluateHook()` runs in `21.24 ms` cold and `1.48 ms` warm avg.
 
 ### Limitations
 
-- Requires Node.js `>= 20` and a local `agentgate-guard` installation (`node_modules/agentgate-guard`) for offline hook execution.
-- Public registry installation (`npx agentgate-guard init`) requires authorized npm release of `agentgate-guard`; pre-release verification uses `npm pack` tarballs.
+- Requires Node.js `>= 20` and a local `@srimanh/agentgate` installation (`node_modules/@srimanh/agentgate`) or built monorepo workspace for offline hook execution.
+- Public npm distribution of `@srimanh/agentgate` (scope ownership verification & publishing) is still pending owner approval.
 
 MIT licensed.
