@@ -4,7 +4,7 @@
 |---|---|---|
 | [`product/`](product/) | [PRD](product/PRD.md): problem, users, requirements, metrics | Everyone |
 | [`engineering/`](engineering/) | [Architecture](engineering/architecture.md), [approval contract](engineering/approval-contract.md), [decision records](engineering/adr/), [demo database](engineering/demo-database.md), [Supabase setup](engineering/supabase-setup.md), and [Supabase verification](engineering/supabase-verification.md) | Contributors |
-| [`project/`](project/) | [Task tracker](project/TASKS.md) and [learning plan](project/LEARNING-PLAN.md), [Day 1 report](project/DAY-1-REPORT.md), [Day 2 plan](project/DAY-2-PLAN.md) | Team |
+| [`project/`](project/) | [Task tracker](project/TASKS.md) and [learning plan](project/LEARNING-PLAN.md), [Day 1 report](project/DAY-1-REPORT.md), [Day 2 plan](project/DAY-2-PLAN.md), and [dogfooding guide](project/DOGFOODING.md) | Team |
 
 ## Reading order for new contributors
 
