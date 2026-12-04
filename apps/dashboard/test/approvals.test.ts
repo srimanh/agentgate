@@ -893,7 +893,7 @@ describe("decideApproval (shared decision logic)", () => {
   });
 
   it.each(["approved", "denied"] as const)(
-    "returns already_decided conflict when status is %s without updating",
+    "returns already_decided conflict with existing record when status is %s without updating",
     async (status) => {
       state.approvalsSelect.mockReturnValueOnce(
         mockSelectChain({
@@ -910,16 +910,25 @@ describe("decideApproval (shared decision logic)", () => {
       const res = await decideApproval(APPROVAL_UUID, "approve", "sriman", {
         now: () => CREATED_MS + 10_000,
       });
-      expect(res).toEqual({ ok: false, reason: "already_decided" });
+      expect(res).toEqual({
+        ok: false,
+        reason: "already_decided",
+        approval: {
+          id: APPROVAL_UUID,
+          status,
+          decided_by: "priya",
+          decided_at: CREATED_AT,
+        },
+      });
       expect(state.approvalsUpdate).not.toHaveBeenCalled();
     },
   );
 
-  it("returns expired conflict when approval is past timeout and marks pending -> expired", async () => {
+  it("returns expired conflict with record when approval is past timeout and marks pending -> expired", async () => {
     vi.stubEnv("AGENTGATE_APPROVAL_TIMEOUT_SECONDS", "60");
     const expiredNowMs = CREATED_MS + 60_000;
     const expireChain = mockUpdateChain({
-      data: { id: APPROVAL_UUID, status: "expired" },
+      data: { id: APPROVAL_UUID, status: "expired", decided_by: null, decided_at: null },
       error: null,
     });
     state.approvalsSelect.mockReturnValueOnce(mockSelectChain({ data: pendingRow, error: null }));
@@ -928,17 +937,40 @@ describe("decideApproval (shared decision logic)", () => {
     const res = await decideApproval(APPROVAL_UUID, "approve", "priya", {
       now: () => expiredNowMs,
     });
-    expect(res).toEqual({ ok: false, reason: "expired" });
+    expect(res).toEqual({
+      ok: false,
+      reason: "expired",
+      approval: {
+        id: APPROVAL_UUID,
+        status: "expired",
+        decided_by: null,
+        decided_at: null,
+      },
+    });
     expect(state.approvalsUpdate).toHaveBeenCalledTimes(1);
     expect(state.approvalsUpdate).toHaveBeenCalledWith({ status: "expired" });
     expect(expireChain.filters).toEqual({ id: APPROVAL_UUID, status: "pending" });
   });
 
-  it("prevents concurrent decisions from both succeeding", async () => {
+  it("prevents concurrent decisions from both succeeding and fetches latest record for loser", async () => {
     const nowMs = CREATED_MS + 20_000;
+    const decidedAt = new Date(nowMs).toISOString();
     state.approvalsSelect
       .mockReturnValueOnce(mockSelectChain({ data: pendingRow, error: null }))
-      .mockReturnValueOnce(mockSelectChain({ data: pendingRow, error: null }));
+      .mockReturnValueOnce(mockSelectChain({ data: pendingRow, error: null }))
+      .mockReturnValueOnce(
+        mockSelectChain({
+          data: {
+            id: APPROVAL_UUID,
+            status: "approved",
+            decided_by: "priya",
+            decided_at: decidedAt,
+            created_at: CREATED_AT,
+            events: { project: "acme" },
+          },
+          error: null,
+        }),
+      );
 
     state.approvalsUpdate
       .mockReturnValueOnce(
@@ -947,7 +979,7 @@ describe("decideApproval (shared decision logic)", () => {
             id: APPROVAL_UUID,
             status: "approved",
             decided_by: "priya",
-            decided_at: new Date(nowMs).toISOString(),
+            decided_at: decidedAt,
           },
           error: null,
         }),
@@ -960,7 +992,16 @@ describe("decideApproval (shared decision logic)", () => {
     ]);
 
     expect(first.ok).toBe(true);
-    expect(second).toEqual({ ok: false, reason: "already_decided" });
+    expect(second).toEqual({
+      ok: false,
+      reason: "already_decided",
+      approval: {
+        id: APPROVAL_UUID,
+        status: "approved",
+        decided_by: "priya",
+        decided_at: decidedAt,
+      },
+    });
   });
 
   it("enforces project scoping and returns not_found for cross-project approvals", async () => {

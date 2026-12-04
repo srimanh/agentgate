@@ -30,10 +30,8 @@ export interface ApprovalRecord {
 
 export type DecideApprovalResult =
   | { ok: true; approval: ApprovalRecord }
-  | {
-      ok: false;
-      reason: "invalid_id" | "invalid_action" | "not_found" | "already_decided" | "expired";
-    };
+  | { ok: false; reason: "invalid_id" | "invalid_action" | "not_found" }
+  | { ok: false; reason: "already_decided" | "expired"; approval?: ApprovalRecord };
 
 export type ApprovalNotifier = (event: EventRow, approvalId: string) => Promise<void>;
 
@@ -338,8 +336,33 @@ export async function handleGetApproval(
   }
 }
 
+function toApprovalRecord(row: ApprovalRecord): ApprovalRecord {
+  return {
+    id: row.id,
+    status: row.status,
+    decided_by: row.decided_by ?? null,
+    decided_at: row.decided_at ?? null,
+  };
+}
+
+async function fetchAuthorizedApproval(
+  db: ReturnType<typeof serverDb>,
+  id: string,
+  project: string,
+): Promise<(ApprovalRecord & { created_at: string }) | null> {
+  const { data, error } = await db
+    .from("approvals")
+    .select("id, status, decided_by, decided_at, created_at, events!inner(project)")
+    .eq("id", id)
+    .eq("events.project", project)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  return (data as unknown as (ApprovalRecord & { created_at: string }) | null) ?? null;
+}
+
 /**
- * Shared atomic approval decision helper (SLK-2 / DSH-4).
+ * Shared atomic approval decision helper (SLK-2 / DSH-4 / SLK-4).
  * Enforces project scoping, timeout expiry, and conditional `status='pending'` updates
  * so concurrent decisions or expired approvals can never overwrite or succeed.
  */
@@ -365,35 +388,44 @@ export async function decideApproval(
   const project = serverProject();
   const db = serverDb();
 
-  const { data: row, error: fetchErr } = await db
-    .from("approvals")
-    .select("id, status, decided_by, decided_at, created_at, events!inner(project)")
-    .eq("id", id)
-    .eq("events.project", project)
-    .maybeSingle();
+  const record = await fetchAuthorizedApproval(db, id, project);
+  if (!record) return { ok: false, reason: "not_found" };
 
-  if (fetchErr) throw new Error(fetchErr.message);
-  if (!row) return { ok: false, reason: "not_found" };
-
-  const record = row as unknown as ApprovalRecord & { created_at: string };
   if (record.status === "expired") {
-    return { ok: false, reason: "expired" };
+    return { ok: false, reason: "expired", approval: toApprovalRecord(record) };
   }
   if (record.status !== "pending") {
-    return { ok: false, reason: "already_decided" };
+    return { ok: false, reason: "already_decided", approval: toApprovalRecord(record) };
   }
 
-  const checkNowMs = nowFn();
-  if (isApprovalExpired(record.created_at, timeoutSeconds, checkNowMs)) {
-    const { error: expireErr } = await db
+  const expireAndResolve = async (): Promise<DecideApprovalResult> => {
+    const { data: expiredRow, error: expireErr } = await db
       .from("approvals")
       .update({ status: "expired" })
       .eq("id", record.id)
       .eq("status", "pending")
-      .select("id, status")
+      .select("id, status, decided_by, decided_at")
       .maybeSingle();
     if (expireErr) throw new Error(expireErr.message);
-    return { ok: false, reason: "expired" };
+    if (expiredRow) {
+      return {
+        ok: false,
+        reason: "expired",
+        approval: toApprovalRecord(expiredRow as unknown as ApprovalRecord),
+      };
+    }
+
+    const latest = await fetchAuthorizedApproval(db, id, project);
+    if (!latest) return { ok: false, reason: "not_found" };
+    if (latest.status === "approved" || latest.status === "denied") {
+      return { ok: false, reason: "already_decided", approval: toApprovalRecord(latest) };
+    }
+    return { ok: false, reason: "expired", approval: toApprovalRecord(latest) };
+  };
+
+  const checkNowMs = nowFn();
+  if (isApprovalExpired(record.created_at, timeoutSeconds, checkNowMs)) {
+    return expireAndResolve();
   }
 
   const updateNowMs = nowFn();
@@ -419,21 +451,23 @@ export async function decideApproval(
 
   if (!updatedRow) {
     if (isApprovalExpired(record.created_at, timeoutSeconds, updateNowMs)) {
-      const { error: expireErr } = await db
-        .from("approvals")
-        .update({ status: "expired" })
-        .eq("id", record.id)
-        .eq("status", "pending")
-        .select("id, status")
-        .maybeSingle();
-      if (expireErr) throw new Error(expireErr.message);
-      return { ok: false, reason: "expired" };
+      return expireAndResolve();
+    }
+
+    // Concurrent writer decided/expired the row first; fetch latest state instead of stale pending data.
+    const latest = await fetchAuthorizedApproval(db, id, project);
+    if (!latest) return { ok: false, reason: "not_found" };
+    if (latest.status === "expired") {
+      return { ok: false, reason: "expired", approval: toApprovalRecord(latest) };
+    }
+    if (latest.status === "approved" || latest.status === "denied") {
+      return { ok: false, reason: "already_decided", approval: toApprovalRecord(latest) };
     }
     return { ok: false, reason: "already_decided" };
   }
 
   return {
     ok: true,
-    approval: updatedRow as unknown as ApprovalRecord,
+    approval: toApprovalRecord(updatedRow as unknown as ApprovalRecord),
   };
 }
