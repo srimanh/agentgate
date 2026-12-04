@@ -21,6 +21,59 @@ describe("Shell rules", () => {
     expect(run(action("shell", "rm -rf /")).rule).toBe("shell.rm-rf"));
 });
 
+describe("Compound shell commands and alternate flags (#52)", () => {
+  it.each([
+    ["rm --recursive --force ./fixture", "pack.core.rm-recursive-force"],
+    ["rm -Rf ./fixture", "pack.core.rm-recursive-force"],
+    ["{ rm -Rf ./fixture; }", "pack.core.rm-recursive-force"],
+    ["if true; then rm -rf ./fixture; fi", "shell.rm-rf"],
+    ["while false; do rm -rf ./fixture; done", "shell.rm-rf"],
+    ["find ./fixture -delete", "pack.core.find-delete"],
+    ["git push origin +main", "pack.core.git-push-plus-refspec"],
+  ])("blocks %s", (input, rule) => {
+    expect(run(action("shell", input))).toMatchObject({ decision: "block", rule });
+  });
+
+  it.each([
+    `python -c 'import os; os.remove("./fixture")'`,
+    `node -e 'require("node:fs").rmSync("./fixture")'`,
+    `node --require fixture-preload -e 'fs.rmSync("./fixture")'`,
+    `node -pe 'rmSync("./fixture")'`,
+    `node -ie 'rmSync("./fixture")'`,
+    `python -Ic 'remove("./fixture")'`,
+    `node --some-unknown-option fixture-preload -e 'console.log(1)'`,
+    `node -e 'console.log(1)' -e 'console.log(2)'`,
+    `node --eval='1 + 1' --no-warnings -pe '2 + 2'`,
+    `node --eval='1 + 1' --require fixture-preload --print='2 + 2'`,
+    `node -p -e '1 + 1'`,
+    "xargs -n1 rm",
+    '"$TASK" ./fixture',
+  ])("asks for approval on %s", (input) => {
+    expect(run(action("shell", input))).toMatchObject({
+      decision: "ask",
+      rule: "shell.opaque-exec",
+    });
+  });
+
+  it.each([
+    "{ git status; }",
+    "if true; then printf ok; fi",
+    "while false; do printf ok; done",
+    "find ./fixture -name '-delete'",
+    "git push origin main",
+    "rm -- -rf",
+    "printf '%s' \"$TASK\"",
+    "xargs -n1 printf",
+    `node --require fixture-preload -e 'console.log(1)'`,
+    `node script.js -e 'argument, not interpreter code'`,
+    `node -e 'console.log(1)' -- -e 'argument'`,
+    `node -e 'console.log(1)' fixture -e 'argument'`,
+    `python -c 'print(1)' -c 'argument'`,
+  ])("allows everyday command %s", (input) => {
+    expect(run(action("shell", input)).decision).toBe("allow");
+  });
+});
+
 describe("Wrapped commands (ENG-3)", () => {
   it.each([
     `bash -c "rm -rf /"`,

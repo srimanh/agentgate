@@ -81,6 +81,17 @@ const SQL_KEYS = [
   "block_update_without_where",
 ] as const;
 
+const MAX_REPEATS = 1000;
+
+function rejectUnknown(raw: unknown, allowed: readonly string[], parent = ""): void {
+  if (!raw || typeof raw !== "object") return;
+  for (const key of Object.keys(raw)) {
+    if (!allowed.includes(key)) {
+      throw new PolicyError(parent ? `${parent}.${key}` : key, "is an unknown key");
+    }
+  }
+}
+
 /**
  * Validate shape so a typo can never silently disable a rule (ENG-6).
  * Pure: no positions here, so it also works for policies built in code.
@@ -89,6 +100,13 @@ export function validatePolicy(raw: unknown): Policy {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new PolicyError("", "file is empty or not a mapping");
   const p = raw as Policy;
+  rejectUnknown(p, ["version", "project", "production_targets", "approval", "rules", "packs"]);
+  rejectUnknown(p.approval, ["timeout_seconds"], "approval");
+  rejectUnknown(p.rules, ["sql", "shell", "secrets", "budget"], "rules");
+  rejectUnknown(p.rules?.sql, SQL_KEYS, "rules.sql");
+  rejectUnknown(p.rules?.shell, ["block"], "rules.shell");
+  rejectUnknown(p.rules?.secrets, ["sensitive_files", "allowed_domains"], "rules.secrets");
+  rejectUnknown(p.rules?.budget, ["max_repeats"], "rules.budget");
   if (p.version !== 1) throw fail("version", "1", p.version);
   if (typeof p.project !== "string") throw fail("project", "a string", p.project);
   if (!isStrArr(p.production_targets))
@@ -109,6 +127,7 @@ export function validatePolicy(raw: unknown): Policy {
   const max = p.rules.budget?.max_repeats;
   if (!Number.isInteger(max) || max < 1)
     throw fail("rules.budget.max_repeats", "a positive integer", max);
+  if (max > MAX_REPEATS) throw fail("rules.budget.max_repeats", `at most ${MAX_REPEATS}`, max);
   validatePacks((p as { packs?: unknown }).packs);
   return p;
 }
@@ -135,7 +154,10 @@ function offsetOf(doc: Document, path: string): number {
 }
 
 /** Load agentgate.yaml from cwd, falling back to the default template. */
-export function loadPolicy(cwd = process.cwd()): Policy {
+export function loadPolicy(
+  cwd = process.cwd(),
+  warn: (message: string) => void = (message) => console.error(message),
+): Policy {
   const local = join(cwd, "agentgate.yaml");
   const file = existsSync(local) ? local : templatePath();
   const name = existsSync(local) ? "agentgate.yaml" : "<built-in template>";
@@ -155,10 +177,18 @@ export function loadPolicy(cwd = process.cwd()): Policy {
   } catch (e) {
     throw new PolicyError("", `invalid YAML: ${(e as Error).message}`, pos(0));
   }
+  let policy: Policy;
   try {
-    return validatePolicy(raw);
+    policy = validatePolicy(raw);
   } catch (e) {
     if (e instanceof PolicyError) throw e.at(pos(offsetOf(doc, e.path)));
     throw e;
   }
+  if (policy.rules.shell.block.length === 0) {
+    const at = pos(offsetOf(doc, "rules.shell.block"));
+    warn(
+      `${at.file}:${at.line}:${at.col} warning: rules.shell.block is empty; no shell block patterns are configured`,
+    );
+  }
+  return policy;
 }

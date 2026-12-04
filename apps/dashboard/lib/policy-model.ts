@@ -73,7 +73,7 @@ export function buildLines(tg: Toggles): Line[] {
     { id: "production_targets", indent: 0, toks: [k("production_targets"), p(":")] },
     { id: "prod-db", indent: 1, toks: [p("- "), { t: "prod-db", k: "str" }] },
     { id: "approval", indent: 0, toks: [k("approval"), p(":")] },
-    { id: "timeout", indent: 1, toks: [k("timeout_seconds"), p(": "), { t: "120", k: "num" }] },
+    { id: "timeout", indent: 1, toks: [k("timeout_seconds"), p(": "), { t: "900", k: "num" }] },
     { id: "rules", indent: 0, toks: [k("rules"), p(":")] },
     { id: "sql", indent: 1, toks: [k("sql"), p(":")] },
     ...SQL.map((key) => ({

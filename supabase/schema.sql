@@ -26,12 +26,11 @@ create table if not exists approvals (
   created_at  timestamptz not null default now()
 );
 
--- Live feed for the dashboard (API-2)
-alter publication supabase_realtime add table events;
-alter publication supabase_realtime add table approvals;
-
--- RLS on. Writes only via server (service role). Dashboard reads with anon key.
+-- Reads and writes go through the AgentGate server. The dashboard does not
+-- query Supabase with an anonymous browser credential.
 alter table events enable row level security;
 alter table approvals enable row level security;
-create policy "read events"    on events    for select using (true);
-create policy "read approvals" on approvals for select using (true);
+revoke all privileges on table public.events, public.approvals from public, anon, authenticated;
+grant usage on schema public to service_role;
+grant select, insert on table public.events to service_role;
+grant select, insert, update on table public.approvals to service_role;

@@ -25,7 +25,7 @@ export function HumanLoop() {
           </div>
           <ul className="mt-10 grid max-w-xl border-2 border-line sm:grid-cols-3">
             {[
-              [120, "s", "default timeout → deny"],
+              [15, "min", "default timeout → deny"],
               [1, " tap", "approve or deny"],
               [100, "%", "decisions logged"],
             ].map(([n, u, v]) => (

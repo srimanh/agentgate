@@ -17,7 +17,7 @@ export const DEFAULT_POLICY: Policy = {
   version: 1,
   project: "my-project",
   production_targets: ["prod-db"],
-  approval: { timeout_seconds: 120 },
+  approval: { timeout_seconds: 900 },
   rules: {
     sql: {
       block_drop: true,
@@ -57,6 +57,7 @@ export const BUILTIN_RULE_IDS = [
   "approval.approved",
   "approval.denied",
   "approval.expired",
+  "approval.error",
 ] as const;
 
 /** Shell rule id for a `rules.shell.block` pattern (same formula as engine/shell.ts). */
