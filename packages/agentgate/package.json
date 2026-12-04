@@ -27,7 +27,7 @@
     "yaml": "^2.5.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@types/shell-quote": "^1.7.5",
     "@vitest/coverage-v8": "^2.1.9",
