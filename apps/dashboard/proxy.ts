@@ -5,7 +5,7 @@ import { SESSION_COOKIE_NAME, sanitizeNextPath, verifySession } from "@/lib/auth
  * DSH-7: protect `/dashboard` and all nested routes under `/dashboard/*`.
  * Leaves `/`, `/login`, `/events/*`, and `/api/*` untouched.
  */
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   if (pathname !== "/dashboard" && !pathname.startsWith("/dashboard/")) {
     return NextResponse.next();

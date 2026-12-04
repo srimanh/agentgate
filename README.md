@@ -26,6 +26,10 @@ AI coding agents (Claude Code, Cursor, Replit) now run real commands against rea
 
 Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tools log damage after it happens. **AgentGate stops it before.**
 
+## Approval timeout defaults
+
+This source tree configures new policies and the server for **900 seconds (15 minutes)**. Published npm `agentgate-guard@0.1.0` still defaults to **120 seconds**. After the pinned install, existing installs need explicit `approval.timeout_seconds: 900`, a rerun of `npx --no-install agentgate init`, and server `AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900` followed by a server restart/redeploy. Existing policies are not overwritten. See [migration and host-timeout limits](packages/agentgate/README.md#remote-human-approval-polling-cli-ask). Configuration is not proof of hosted or real-host 900-second operation; no package publication or deployment is included.
+
 ## How it works
 
 ```
@@ -43,7 +47,7 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 ## Quick start
 
 ```bash
-# Once published to npm, or after installing the local tarball (npm install ./agentgate-0.1.0.tgz)
+npm install -D --save-exact --ignore-scripts agentgate-guard@0.1.0
 npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
 npx agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed

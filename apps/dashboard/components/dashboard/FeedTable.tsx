@@ -18,7 +18,7 @@ export function FeedTable({
       <table className="w-full min-w-[860px] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-line">
-            {["Time", "User", "Tool", "Command", "Verdict", "Rule", "Target"].map((h) => (
+            {["Time", "User", "Tool", "Command", "Policy verdict", "Rule", "Target"].map((h) => (
               <th key={h} scope="col" className="ag-label px-3 py-2 font-normal">
                 {h}
               </th>
