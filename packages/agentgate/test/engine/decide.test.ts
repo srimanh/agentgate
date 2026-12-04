@@ -36,6 +36,19 @@ describe("SQL client coverage", () => {
   });
 
   it.each([
+    'docker exec fixture-db psql -c "SELECT 1"',
+    'podman exec fixture-db /usr/bin/psql --command "SELECT 1"',
+    'kubectl exec fixture-db -- psql -c "SELECT 1"',
+    'docker compose exec fixture-db psql -c "SELECT 1"',
+  ])("keeps container-wrapped SQL in local review: %s", (input) =>
+    expect(run(action("shell", input))).toMatchObject({ decision: "ask", rule: "sql.unverified" }),
+  );
+
+  it("does not flag an unrelated container command as SQL", () => {
+    expect(run(action("shell", "docker exec fixture-app printf hello")).decision).toBe("allow");
+  });
+
+  it.each([
     "duckdb fixture.db < fixture.sql",
     "duckdb -cmd 'SELECT 1'",
     "psql -f fixture.sql",

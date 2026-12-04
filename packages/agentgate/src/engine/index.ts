@@ -30,17 +30,32 @@ const opaqueSql: Decision = {
   risk: "medium",
 };
 
+const CONTAINER_TOOLS = new Set(["docker", "podman", "kubectl"]);
+
+/** A wrapper hint can trigger stricter review, but cannot establish a trusted destination. */
+function wrappedSqlClient(words: string[]): string[] | undefined {
+  if (!CONTAINER_TOOLS.has(words[0])) return;
+  const exec = words.indexOf("exec", 1);
+  if (exec < 0) return;
+  for (let i = exec + 2; i < words.length; i++) {
+    const client = words[i].split("/").pop() ?? "";
+    if (SQL_CLIENT_FLAGS.has(client)) return [client, ...words.slice(i + 1)];
+  }
+}
+
 /** Only recognized SQL clients use these flags to carry SQL. */
 function* shellSql(input: string, depth = 0): Generator<string | null> {
   if (depth > 3) return;
-  for (const { words, piped, redirected } of parseCommands(input)) {
-    const inline = inlineScript(words);
+  for (const { words: command, piped, redirected } of parseCommands(input)) {
+    const inline = inlineScript(command);
     if (inline !== undefined) yield* shellSql(inline, depth + 1);
+    const wrapped = wrappedSqlClient(command);
+    const words = wrapped ?? command;
     const flags = SQL_CLIENT_FLAGS.get(words[0]);
     if (!flags) continue;
     const [short, long] = flags;
     const statements: (string | null)[] = [];
-    let opaque = piped || redirected;
+    let opaque = piped || redirected || wrapped !== undefined;
     for (let i = 1; i < words.length; i++) {
       const word = words[i];
       if (word === "--") break;
