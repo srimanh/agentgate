@@ -3,6 +3,7 @@
 Deployment: https://agentgate-kku3-95yl4isyk-srimans-projects.vercel.app
 
 After project automation bypass configured securely:
+
 - Landing GET200.
 - `/setup` GET200, expected guided setup marker present.
 - `/api/setup/status` unauthenticated401 and cache-control:no-store.

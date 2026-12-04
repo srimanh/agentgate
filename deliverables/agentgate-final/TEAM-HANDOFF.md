@@ -4,11 +4,11 @@
 
 ## Team credit and confirmed speaking roles
 
-| Member                      | Historical contribution supported by brief                                                     | Confirmed presentation duty                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Sriman                      | Major technical lead: development, integration and release coordination; no percentage claimed | Not presenting or recording; no live role or handover                          |
-| Abhinivesh (Abhi)           | Staging infrastructure and deployment confirmed                                                | Slides 1–7 + 15; optional slide-5 CLI overlay, opening and close               |
-| Deva                        | No separate development contribution supplied; do not infer from speaking role                  | Slides 8–14; event trail, architecture, engineering, evidence, team and future |
+| Member            | Historical contribution supported by brief                                                     | Confirmed presentation duty                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Sriman            | Major technical lead: development, integration and release coordination; no percentage claimed | Not presenting or recording; no live role or handover                          |
+| Abhinivesh (Abhi) | Staging infrastructure and deployment confirmed                                                | Slides 1–7 + 15; optional slide-5 CLI overlay, opening and close               |
+| Deva              | No separate development contribution supplied; do not infer from speaking role                 | Slides 8–14; event trail, architecture, engineering, evidence, team and future |
 
 Team names and presenters are confirmed: Abhi and Deva present; Sriman receives engineering credit. No additional development attribution for Deva is supplied or needed in narration. Speaking duties do not establish feature ownership.
 
@@ -104,7 +104,7 @@ npx --no-install agentgate test --sql "DROP TABLE users"
 | Any approval step unverified                                            | Diagram; no live mutation                                                                                  |
 | Hosted dashboard/privacy unverified                                     | Historical labeled synthetic capture; no live-readiness claim                                              |
 | Deployment mismatch, broken canonical URL or unknown SHA                | Omit hosted URL; use repository/package links                                                              |
-| Additional development attribution requested                             | Use only confirmed evidence; current narration needs no extra attribution                                  |
+| Additional development attribution requested                            | Use only confirmed evidence; current narration needs no extra attribution                                  |
 | Privacy/organizer clearance missing                                     | No privacy assurance, approval claim or public-hosted readiness claim                                      |
 
 ## Fill before final export
