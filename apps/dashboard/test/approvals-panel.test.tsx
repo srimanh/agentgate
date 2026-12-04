@@ -177,7 +177,7 @@ describe("ApprovalsPanel", () => {
     expect(renderToStaticMarkup(<ApprovalsPanel />)).toContain("waiting 43s");
   });
 
-  it("keeps Approve and Deny buttons disabled with Sign-in coming soon tooltip and no decision handlers", async () => {
+  it("keeps Approve and Deny disabled and directs reviewers to Slack", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_MS + 10_000);
 
@@ -216,6 +216,12 @@ describe("ApprovalsPanel", () => {
       html.indexOf('<section aria-labelledby="feed"'),
     );
     expect(slotSection).toContain("Pending approvals");
-    expect(slotSection).toContain("Sign-in coming soon");
+    expect(slotSection).toContain("Read-only · Review in Slack");
+    expect(slotSection).not.toContain("Sign-in coming soon");
+    expect(html).toContain("Policy verdicts · Last 24 hours");
+    expect(html).toContain(">Policy verdict</th>");
+    expect(html).toContain(
+      "Policy verdict is the initial decision. Open an ASK event to see its approval outcome.",
+    );
   });
 });

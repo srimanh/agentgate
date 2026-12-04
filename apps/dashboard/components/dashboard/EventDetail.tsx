@@ -91,9 +91,12 @@ export function EventDetail({
       <header className="flex flex-col gap-4">
         <p className="ag-label tabular-nums">Event · {e.id}</p>
         <div className="flex flex-wrap items-center gap-4">
-          <Badge verdict={e.decision} className="px-3 py-1 text-sm">
-            {e.decision}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="ag-label">Policy verdict</span>
+            <Badge verdict={e.decision} className="px-3 py-1 text-sm">
+              {e.decision}
+            </Badge>
+          </div>
           <h1 className="font-display text-3xl font-semibold tracking-tightest sm:text-4xl">
             {e.rule}
           </h1>
@@ -153,7 +156,7 @@ export function EventDetail({
       )}
 
       <section className="flex flex-col gap-3">
-        <SectionLabel index={e.ai_explanation ? "04" : "03"}>Approval</SectionLabel>
+        <SectionLabel index={e.ai_explanation ? "04" : "03"}>Approval timeline</SectionLabel>
         {state.approvals.length === 0 ? (
           <p className="text-sm text-muted">
             {e.decision === "ask" ? "No approval request recorded." : "No approval needed."}
