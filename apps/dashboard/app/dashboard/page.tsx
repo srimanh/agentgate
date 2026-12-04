@@ -2,6 +2,7 @@ import Link from "next/link";
 import { GridBackground } from "@/components/ui";
 import { LiveDashboard } from "@/components/dashboard/LiveDashboard";
 import { LogoutButton } from "@/components/dashboard/LogoutButton";
+import { hasDashboardDb } from "@/lib/dashboard-data";
 
 export const metadata = { title: "Dashboard — AgentGate" };
 
@@ -21,7 +22,7 @@ export default async function DashboardPage({
         </Link>
         <LogoutButton />
       </nav>
-      <LiveDashboard demo={demo === "1"} />
+      <LiveDashboard demo={demo === "1"} connected={hasDashboardDb()} />
     </main>
   );
 }

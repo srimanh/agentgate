@@ -2,7 +2,7 @@
  * DSH-7: dashboard password gate session helpers.
  *
  * Uses Web Crypto APIs only so `createSession` and `verifySession` run identically
- * in Next.js Edge middleware and Node.js API routes without external dependencies.
+ * in Next.js Proxy and API routes without external dependencies.
  */
 
 export const SESSION_COOKIE_NAME = "agentgate_session";
