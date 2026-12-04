@@ -44,6 +44,43 @@ function CopyCommand({ command }: { command: string }) {
   );
 }
 
+export function DeveloperSetupStep() {
+  return (
+    <>
+      <p className="text-muted">
+        Run inside your local pilot repository. Review generated files before committing. Nothing
+        runs from this page.
+      </p>
+      <CopyCommand command={installCommand} />
+      <p>
+        The install is pinned to <code>agentgate-guard@0.1.0</code>. Init writes{" "}
+        <code>agentgate.yaml</code> and the Claude Code hook in <code>.claude/settings.json</code>.
+      </p>
+      <CopyCommand command={policyInstructions} />
+      <p className="text-muted">
+        Published <code>agentgate-guard@0.1.0</code> still defaults to 120 seconds. The 900-second
+        defaults in this source tree are not a published package release. Edit the existing policy;
+        do not replace other approval settings. Set <code>approval.timeout_seconds: 900</code> (15
+        minutes), then re-run init to refresh the hook timeout (910 seconds).
+      </p>
+      <p className="mt-4 text-muted">
+        Separately, ask the deployment owner to set{" "}
+        <code>AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900</code> in the server’s private environment
+        settings, then restart/redeploy the server. Local policy and server approval expiry both
+        apply; the earlier deadline wins. Host timeout limits can still interrupt waiting.
+        Configuration alone does not verify a 900-second wait.
+      </p>
+      <p className="mt-4 text-ask">
+        For remote approval, obtain the API URL and project key from the deployment owner. Configure{" "}
+        <code>AGENTGATE_API_URL</code> and <code>AGENTGATE_PROJECT_KEY</code> in your private local
+        CLI environment, not in this guide or browser storage. Never use a service-role key in the
+        CLI. Without remote configuration, approval remains local. Remote approval verification is
+        still pending. Review policy and hook changes with your team before enabling production use.
+      </p>
+    </>
+  );
+}
+
 export function SetupGuide() {
   const [step, setStep] = useState(0);
   const [label, setLabel] = useState("");
@@ -231,31 +268,7 @@ export function SetupGuide() {
                 </p>
               </>
             )}
-            {step === 3 && (
-              <>
-                <p className="text-muted">
-                  Run inside your local pilot repository. Review generated files before committing.
-                  Nothing runs from this page.
-                </p>
-                <CopyCommand command={installCommand} />
-                <p>
-                  The install is pinned to <code>agentgate-guard@0.1.0</code>. Init writes{" "}
-                  <code>agentgate.yaml</code> and the Claude Code hook in{" "}
-                  <code>.claude/settings.json</code>.
-                </p>
-                <CopyCommand command={policyInstructions} />
-                <p className="text-muted">
-                  Edit the existing policy; do not replace other approval settings. Set{" "}
-                  <code>approval.timeout_seconds: 900</code> (15 minutes), then re-run init to
-                  refresh the hook timeout (910 seconds). Host timeout limits can still interrupt
-                  waiting. Server approval expiry is separate; the earlier deadline wins.
-                </p>
-                <p className="mt-4 text-ask">
-                  Keep project keys in private local/server environment settings, never this guide.
-                  Review policy and hook changes with your team before enabling production use.
-                </p>
-              </>
-            )}
+            {step === 3 && <DeveloperSetupStep />}
             {step === 4 && (
               <>
                 <p className="text-muted">

@@ -10,7 +10,7 @@ export const steps = [
 ] as const;
 export const installCommand = site.install;
 export const safeTestCommand = 'npx --no-install agentgate test --sql "DROP TABLE users"';
-export const policyInstructions = `# agentgate.yaml — edit the existing approval section\napproval:\n  timeout_seconds: 900\n# Then re-run: npx --no-install agentgate init`;
+export const policyInstructions = `# agentgate.yaml — edit the existing approval section\napproval:\n  timeout_seconds: 900\n# Then re-run: npx --no-install agentgate init\n# Separately: server private environment AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900\n# Restart/redeploy the server after changing its environment\n# Published agentgate-guard@0.1.0 defaults to 120 seconds; set both explicitly`;
 
 export function repositoryUrl(value: string): string | null {
   if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(value.trim()))

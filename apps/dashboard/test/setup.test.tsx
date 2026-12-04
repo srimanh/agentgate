@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { SetupGuide } from "@/components/setup/SetupGuide";
+import { DeveloperSetupStep, SetupGuide } from "@/components/setup/SetupGuide";
 import {
   installCommand,
   nextStep,
@@ -50,6 +50,33 @@ describe("guided pilot setup", () => {
     expect(policyInstructions).toContain("timeout_seconds: 900");
     expect(policyInstructions).toContain("npx --no-install agentgate init");
     expect(safeTestCommand).toBe('npx --no-install agentgate test --sql "DROP TABLE users"');
+  });
+  it("renders complete migration and private remote CLI instructions in the developer step", () => {
+    const html = renderToStaticMarkup(<DeveloperSetupStep />);
+    for (const instruction of [
+      "agentgate-guard@0.1.0",
+      "still defaults to 120 seconds",
+      "not a published package release",
+      "approval.timeout_seconds: 900",
+      "npx --no-install agentgate init",
+      "AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900",
+      "restart/redeploy the server",
+      "earlier deadline wins",
+      "Host timeout limits",
+      "AGENTGATE_API_URL",
+      "AGENTGATE_PROJECT_KEY",
+      "deployment owner",
+      "private local CLI environment",
+      "not in this guide or browser storage",
+      "Never use a service-role key in the CLI",
+      "Remote approval verification is still pending",
+    ]) {
+      expect(html.replace(/\s+/g, " ")).toContain(instruction);
+    }
+    expect(html).not.toContain("<input");
+    expect(policyInstructions).toContain("AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900");
+    expect(policyInstructions).toContain("Restart/redeploy");
+    expect(policyInstructions).toContain("defaults to 120 seconds");
   });
   it("renders truthful public scope and accessible initial progress", () => {
     const html = renderToStaticMarkup(<SetupGuide />);
