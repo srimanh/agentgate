@@ -37,4 +37,4 @@ jobs:
         run: |
           rm -rf apps/dashboard/.next
           cd apps/dashboard && node -e "const v=require('./vercel.json');if(!v.installCommand.includes('npm ci'))process.exit(1)"
-          npx next build
+          npm run build

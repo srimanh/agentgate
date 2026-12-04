@@ -444,9 +444,14 @@ describe("reporting and hook resilience (CLI-3)", () => {
       );
       for (const { tc, res } of results) {
         expect(res.code, `${endpoint.name} / ${tc.label}`).toBe(0);
-        // allow/deny use best-effort telemetry (silent stderr); remote ask failures log sanitized stderr diagnostics.
+        // allow uses silent telemetry; ask logs sanitized errors; deny prints plain denial text on non-TTY stderr.
         if (tc.expectedDecision === "ask") {
           expect(res.stderr, `${endpoint.name} / ${tc.label}`).not.toContain("synthetic-key");
+        } else if (tc.expectedDecision === "deny") {
+          expect(res.stderr, `${endpoint.name} / ${tc.label}`).toContain("BLOCK");
+          expect(res.stderr, `${endpoint.name} / ${tc.label}`).toContain("rule:");
+          expect(res.stderr, `${endpoint.name} / ${tc.label}`).not.toContain("synthetic-key");
+          expect(res.stderr, `${endpoint.name} / ${tc.label}`).not.toContain("\x1b[");
         } else {
           expect(res.stderr, `${endpoint.name} / ${tc.label}`).toBe("");
         }

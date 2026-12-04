@@ -1,0 +1,267 @@
+
+> ci
+> npm run format:check && npm run lint && npm run typecheck && npm test
+
+
+> format:check
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> lint
+> npm run lint --workspaces --if-present
+
+
+> agentgate@0.1.0 lint
+> eslint .
+
+
+> lint
+> tsc --noEmit
+
+
+> typecheck
+> npm run typecheck --workspaces --if-present
+
+
+> agentgate@0.1.0 typecheck
+> tsc -p tsconfig.json --noEmit
+
+
+> typecheck
+> tsc --noEmit
+
+
+> test
+> npm run test --workspaces --if-present
+
+
+> agentgate@0.1.0 test
+> vitest run
+
+
+ RUN  v2.1.9 /Users/sriman/.t3/worktrees/agentgate/t3-4c613d49-c8ea5a2271b510ca/packages/agentgate
+
+ ✓ test/cli/hook.test.ts (51 tests) 397ms
+ ✓ test/engine/secrets.test.ts (137 tests) 489ms
+ ✓ test/packs/ai/ai-packs.test.ts (158 tests) 547ms
+ ✓ test/packs/packs.test.ts (833 tests) 1094ms
+   ✓ Core pack via decide() > blocks sudo bash -c "find / -delete" 377ms
+ ✓ test/packs/infra.test.ts (105 tests) 430ms
+ ✓ test/template.test.ts (30 tests) 607ms
+   ✓ Default rules template (CLI-2) > Core blocking rules > blocks DROP TABLE 360ms
+ ✓ test/engine/sql.test.ts (75 tests) 288ms
+ ✓ test/policy.test.ts (12 tests) 71ms
+ ✓ test/engine/shell.test.ts (97 tests) 584ms
+   ✓ Shell rules > blocks psql -c "DROP TABLE users" 356ms
+ ✓ test/browser.test.ts (4 tests) 77ms
+ ✓ test/engine/decide.test.ts (8 tests) 431ms
+   ✓ Production approval > asks for writes on a production target 350ms
+ ✓ test/cli/explain.test.ts (13 tests) 8646ms
+   ✓ agentgate explain (subprocess) > allow -> exit 0 425ms
+   ✓ agentgate explain (subprocess) > ask -> exit 2 560ms
+   ✓ agentgate explain (subprocess) > --json prints the Explanation 598ms
+   ✓ agentgate explain (subprocess) > NO_COLOR keeps output free of ANSI 486ms
+   ✓ agentgate explain (subprocess) > invalid policy -> clean PolicyError, exit 1 329ms
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > initializes a fresh repo with the default template and valid PreToolUse hook timeout
+- created agentgate.yaml
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > is idempotent on repeated initialization and adds no duplicate hooks
+- created agentgate.yaml
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > preserves custom agentgate.yaml, unrelated settings, and existing PreToolUse hooks
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > derives hook timeout (30 -> 40) from custom approval.timeout_seconds
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > derives hook timeout (300 -> 310) from custom approval.timeout_seconds
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > derives hook timeout (900 -> 910) from custom approval.timeout_seconds
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > derives hook timeout (120.4 -> 131) from custom approval.timeout_seconds
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > falls back to default timeout when approval or timeout_seconds is omitted
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (missing timeout)
+- created agentgate.yaml
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (insufficient timeout 60)
+- created agentgate.yaml
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (invalid string timeout)
+- created agentgate.yaml
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (invalid non-positive timeout)
+- created agentgate.yaml
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (invalid float timeout)
+- created agentgate.yaml
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (equal timeout 910)
+- created agentgate.yaml
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates existing AgentGate hook idempotently (larger timeout 1200)
+- created agentgate.yaml
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > upgrades existing hook on policy increase and preserves larger timeout on decrease
+• agentgate.yaml already exists
+- added PreToolUse hook to .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+• agentgate.yaml already exists
+• hook already installed
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+stdout | test/cli/init.test.ts > agentgate init (CLI-1) > migrates multiple AgentGate hooks while leaving false-positive and non-command hooks untouched
+- created agentgate.yaml
+- updated PreToolUse hook timeout in .claude/settings.json
+
+Done. Commit agentgate.yaml and .claude/settings.json. Every agent in this repo is now guarded.
+
+ ✓ test/cli/init.test.ts (42 tests) 11365ms
+   ✓ agentgate init (CLI-1) > built CLI configures custom timeout, migrates existing settings, and stays idempotent 509ms
+   ✓ agentgate init (CLI-1) > built CLI runs init and handles simulated PreToolUse payloads end to end 3435ms
+ ✓ test/cli/report.test.ts (8 tests) 12224ms
+   ✓ reporting and hook resilience (CLI-3) > 7-9. aborts a hanging server cleanly at the bounded reporting timeout 426ms
+   ✓ reporting and hook resilience (CLI-3) > emits valid hook stdout before a slow/hanging dashboard times out 778ms
+   ✓ reporting and hook resilience (CLI-3) > allows in-budget telemetry responses to complete cleanly after stdout is emitted 523ms
+   ✓ reporting and hook resilience (CLI-3) > preserves stdout allow/ask/deny decisions on HTTP 500, connection refused, and slow responses 3434ms
+   ✓ reporting and hook resilience (CLI-3) > lazy-loads node-sql-parser only on SQL evaluation and fails safe if parser load fails 387ms
+ ✓ test/cli/approval.test.ts (13 tests) 23185ms
+   ✓ CLI-ASK approval client and hook integration (#31) > built CLI subprocess runs all 10 simulated PreToolUse end-to-end scenarios cleanly 15598ms
+
+ Test Files  15 passed (15)
+      Tests  1586 passed (1586)
+   Start at  11:56:08
+   Duration  24.25s (transform 1.10s, setup 0ms, collect 7.21s, tests 60.44s, environment 4ms, prepare 3.04s)
+
+
+> test
+> vitest run
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+
+ RUN  v2.1.9 /Users/sriman/.t3/worktrees/agentgate/t3-4c613d49-c8ea5a2271b510ca/apps/dashboard
+
+ ✓ test/feed.test.ts (13 tests) 31ms
+ ✓ test/github-pull-request.test.ts (32 tests) 66ms
+ ✓ test/approvals.test.ts (44 tests) 61ms
+ ✓ test/slack-actions.test.ts (46 tests) 90ms
+ ✓ test/approval-decide-route.test.ts (11 tests) 135ms
+ ✓ test/auth.test.tsx (26 tests) 150ms
+ ✓ test/approvals-panel.test.tsx (10 tests) 123ms
+ ✓ test/slack.test.ts (6 tests) 64ms
+stderr | test/dashboard-read.test.ts > private dashboard reads > returns a generic error when the database rejects a read
+[agentgate] Private dashboard read failed
+
+ ✓ test/dashboard-read.test.ts (6 tests) 31ms
+ ✓ test/setup-status.test.ts (23 tests) 94ms
+ ✓ test/events.test.ts (23 tests) 19ms
+ ✓ test/route.test.ts (12 tests) 28ms
+ ✓ test/setup.test.tsx (6 tests) 38ms
+ ✓ test/landing-v4.test.ts (13 tests) 8ms
+ ✓ test/review-fixes.test.tsx (10 tests) 127ms
+ ✓ test/ui.test.tsx (6 tests) 63ms
+ ✓ test/landing-v3.test.ts (24 tests) 211ms
+ ✓ test/landing-rules.test.ts (40 tests) 279ms
+ ✓ test/playground.test.ts (11 tests) 217ms
+ ✓ test/dashboard-ui.test.tsx (3 tests) 76ms
+ ✓ test/proof.test.ts (4 tests) 7ms
+
+ Test Files  21 passed (21)
+      Tests  369 passed (369)
+   Start at  11:56:33
+   Duration  3.56s (transform 2.67s, setup 0ms, collect 6.11s, tests 1.92s, environment 5ms, prepare 3.01s)
+

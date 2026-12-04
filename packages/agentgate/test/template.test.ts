@@ -76,7 +76,7 @@ describe("Default rules template (CLI-2)", () => {
     expect(tplPolicy.version).toBe(1);
     expect(tplPolicy.project).toBe("my-project");
     expect(tplPolicy.production_targets).toEqual(["prod-db"]);
-    expect(tplPolicy.approval.timeout_seconds).toBe(120);
+    expect(tplPolicy.approval.timeout_seconds).toBe(900);
     expect(tplPolicy.rules.sql).toEqual({
       block_drop: true,
       block_truncate: true,

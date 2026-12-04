@@ -9,7 +9,6 @@ import {
   type FeedFilter,
 } from "@/lib/feed";
 import { useEvents, useVerdictCounts } from "@/lib/use-live";
-import { hasBrowserDb } from "@/lib/supabase-browser";
 import { demoEvents } from "@/lib/demo";
 import { ApprovalsPanel } from "./ApprovalsPanel";
 import { ConnectionIndicator } from "./ConnectionIndicator";
@@ -35,10 +34,15 @@ function useFreshIds(rows: FeedEvent[], loaded: boolean): Set<string> {
   return fresh;
 }
 
-export function LiveDashboard({ demo = false }: { demo?: boolean }) {
-  const live = useEvents();
-  // Decided from build-time env (not hook status) so SSR already renders demo rows: no layout shift.
-  const useDemo = demo && !hasBrowserDb();
+export function LiveDashboard({
+  demo = false,
+  connected = true,
+}: {
+  demo?: boolean;
+  connected?: boolean;
+}) {
+  const useDemo = demo && !connected;
+  const live = useEvents(connected);
   const [demoRows] = useState(() => (demo ? demoEvents(Date.now()) : []));
   const rows = useDemo ? demoRows : live.rows;
   const loaded = useDemo || live.loaded;
@@ -50,7 +54,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
   const fresh = useFreshIds(rows, loaded);
   const shown = useMemo(() => filterEvents(rows, filter), [rows, filter]);
   // Stats recompute when rows change; 24h window uses the time of that change.
-  const counts = useVerdictCounts(useDemo ? null : live.lastEventAt);
+  const counts = useVerdictCounts(live.lastEventAt, connected && live.status !== "error");
   const stats = useMemo(
     () => withCounts(computeStats(rows, Date.now()), useDemo ? null : counts),
     [rows, counts, useDemo],
@@ -78,27 +82,29 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
 
       <section aria-labelledby="stats" className="flex flex-col gap-4">
         <SectionLabel index="01">
-          <span id="stats">Last 24 hours</span>
+          <span id="stats">Policy verdicts · Last 24 hours</span>
         </SectionLabel>
         <StatsPanel stats={stats} />
       </section>
 
-      {/* DSH-4 read-only pending approvals panel (uses `useApprovals()` + `useEvents()`). */}
       <div data-slot="approvals-panel">
-        <ApprovalsPanel />
+        <ApprovalsPanel connected={connected} events={live.rows} />
       </div>
 
       <section aria-labelledby="feed" className="flex flex-col gap-4">
         <SectionLabel index="02">
           <span id="feed">Feed</span>
         </SectionLabel>
+        <p className="text-sm text-muted">
+          Policy verdict is the initial decision. Open an ASK event to see its approval outcome.
+        </p>
         <FeedFilters value={filter} onChange={setFilter} />
         {!loaded && live.status !== "offline" ? (
           <FeedSkeleton />
         ) : rows.length === 0 ? (
           <Empty
             title="No agent actions yet."
-            hint="Run `npx agentgate init` in a repo, then let your agent work. Rows appear here the moment they are checked."
+            hint="Set up the AgentGate hook using the repository setup guide. Checked actions will appear here."
           />
         ) : shown.length === 0 ? (
           <Empty
@@ -121,9 +127,7 @@ function NotConnected() {
     <div className="border border-ask/40 bg-ask/5 p-4 text-sm">
       <p className="ag-label text-ask">Not connected</p>
       <p className="mt-2 text-muted">
-        Set <code className="text-text">NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
-        <code className="text-text">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, then rebuild. Preview with
-        sample rows at{" "}
+        Ask your admin to configure the dashboard database. Preview sample rows at{" "}
         <a className="text-text underline" href="?demo=1">
           ?demo=1
         </a>
