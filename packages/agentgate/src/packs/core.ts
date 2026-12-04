@@ -5,6 +5,40 @@
 import type { Pack, ParsedCommand } from "./types.js";
 
 const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+const FIND_VALUE = new Set([
+  "-name",
+  "-iname",
+  "-path",
+  "-ipath",
+  "-wholename",
+  "-iwholename",
+  "-regex",
+  "-iregex",
+  "-lname",
+  "-ilname",
+  "-newer",
+  "-anewer",
+  "-cnewer",
+  "-samefile",
+  "-fprint",
+  "-fprint0",
+  "-fls",
+]);
+
+/** A predicate's value can be named `-delete`; only match the action itself. */
+function findDeletes(p: ParsedCommand): boolean {
+  for (let i = 1; i < p.words.length; i++) {
+    const word = p.words[i];
+    if (word === "-delete") return true;
+    if (FIND_VALUE.has(word) || /^-newer[acmBt]{2}$/.test(word)) i++;
+    if (word === "-fprintf") i += 2;
+    if (FIND_EXEC.has(word)) {
+      do i++;
+      while (i < p.words.length && ![";", "+"].includes(p.words[i]));
+    }
+  }
+  return false;
+}
 
 /** `find ... -exec rm ...`: the word right after an -exec-style action is the program run. */
 const findExecsRm = (p: ParsedCommand): boolean =>
@@ -24,7 +58,7 @@ export const corePack: Pack = {
     {
       id: "find-delete",
       tool: "shell",
-      match: { command: "find", flagsAny: ["-delete"] },
+      match: { command: "find", where: findDeletes },
       decision: "block",
       risk: "high",
       reason: '"find -delete" removes every matched file with no undo',
