@@ -1,16 +1,16 @@
 # AgentGate — three-person team handoff
 
-**15 slides · 1,385 spoken words · target 10:50 within 10–12 minutes · 15-minute slot leaves 4:10 for transitions and questions.** Four-minute references are retired. Unchecked means pending, not passed.
+**15 slides · 1,394 spoken words · target 10:50 within 10–12 minutes · 15-minute slot leaves 4:10 for transitions and questions.** Four-minute references are retired. Unchecked means pending, not passed.
 
-## Team ownership versus suggested speaking roles
+## Team credit and confirmed speaking roles
 
-| Member                      | Historical contribution supported by brief                                                     | Suggested presentation duty                                                    |
+| Member                      | Historical contribution supported by brief                                                     | Confirmed presentation duty                                                    |
 | --------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Sriman                      | Major technical lead: development, integration and release coordination; no percentage claimed | Not presenting or recording; no live role or handover                          |
 | Abhinivesh (Abhi)           | Staging infrastructure and deployment confirmed                                                | Slides 1–7 + 15; optional slide-5 CLI overlay, opening and close               |
-| Third teammate — **[NAME]** | **[CONFIRM ACTUAL CONTRIBUTION]**, do not infer from speaking role                             | Slides 8–14; event trail, architecture, engineering, evidence, team and future |
+| Deva                        | No separate development contribution supplied; do not infer from speaking role                  | Slides 8–14; event trail, architecture, engineering, evidence, team and future |
 
-Confirm third-member name/contribution before presenting or recording final audio. Suggested demo duty is not historical feature ownership. No fourth or fifth teammate is assumed.
+Team names and presenters are confirmed: Abhi and Deva present; Sriman receives engineering credit. No additional development attribution for Deva is supplied or needed in narration. Speaking duties do not establish feature ownership.
 
 ## Files and sequence
 
@@ -18,7 +18,7 @@ Confirm third-member name/contribution before presenting or recording final audi
 - `VIDEO-SCRIPT.md`: separate recorded narration, scenes and capture directions.
 - `PRESENTATION-SCRIPT.md`: entry point; no competing short version.
 - Exact `SLIDE-OUTLINE.md` sequence: 1 title → 2 hypothetical incident → 3 traffic lights → 4 checkpoint → 5 playground block → 6 ask example → 7 state machine → 8 dashboard event → 9 architecture → 10 engineering → 11 stack → 12 evidence → 13 team → 14 future → 15 close.
-- Two presenters only: Abhi hands to [NAME] after slide 7; [NAME] hands back after slide 14. Sriman is credited on slide 13, not a speaker. Deck notes/outline speaker labels must reflect this latest correction before rehearsal; slide order stays unchanged. No completed setup capture is claimed.
+- Two presenters only: Abhi hands to Deva after slide 7; Deva hands back after slide 14. Sriman is credited on slide 13, not a speaker. Deck notes/outline speaker labels must reflect this latest correction before rehearsal; slide order stays unchanged. No completed setup capture is claimed.
 
 ## Evidence ledger — do not upgrade without proof
 
@@ -41,11 +41,11 @@ Confirm third-member name/contribution before presenting or recording final audi
 | Status API                   | Configuration status, not proof of connection                                                                                                   |
 | Captures                     | Existing genuine product screenshots are **historical**, not latest deployment, privacy or customer evidence                                    |
 
-## Before rehearsal — Abhi + [NAME]
+## Before rehearsal — Abhi + Deva
 
-- [ ] Confirm three names and actual contributions; replace all team placeholders in final audio and slides.
+- [ ] Check team slide names and credits: Sriman led engineering integration; Abhi handled staging setup/deployment; Deva presents without invented development attribution.
 - [ ] Confirm slide 11 stack, slide 12 evidence, slide 13 team; all 15 notes must match scripts and two-presenter allocation.
-- [ ] Rehearse 1,385 spoken words near 130 words/minute; target 10:50 including brief transitions, never use obsolete four-minute target.
+- [ ] Rehearse 1,394 spoken words near 130 words/minute; target 10:50 including brief transitions, never use obsolete four-minute target.
 - [ ] Label incident hypothetical; no fabricated incident, adoption, savings, customer metrics or winning guarantee.
 - [ ] Keep future capabilities explicitly future: organizations, sign-in, OAuth, invitations, tenant isolation and broader host coverage.
 - [ ] Keep implementation claims bounded: local YAML matching and JSON hook responses; minimum local/server deadline; pending/unexpired atomic decisions; raw-body Slack signature/timestamp checks; signed dashboard sessions with service key server-side.
@@ -84,7 +84,7 @@ npx --no-install agentgate test --sql "DROP TABLE users"
 - [ ] Keep SQL as quoted text to `agentgate test`; never paste into database console, migration, shell execution or live agent tool call.
 - [ ] Explain: no SQL execution, no database connection; reversible local policy test, not end-to-end host-interception proof.
 
-## Approval and dashboard — Abhi + suggested demo presenter
+## Approval and dashboard — Abhi + Deva
 
 - [ ] On intended actual deployment, rehearse synthetic ask creation, signed Slack delivery, authorized approve/deny, and matching final dashboard state.
 - [ ] Record sanitized request ID, timestamp, deployed SHA and result. Rehearse expiry and rejected invalid/unauthorized decisions separately.
@@ -104,12 +104,12 @@ npx --no-install agentgate test --sql "DROP TABLE users"
 | Any approval step unverified                                            | Diagram; no live mutation                                                                                  |
 | Hosted dashboard/privacy unverified                                     | Historical labeled synthetic capture; no live-readiness claim                                              |
 | Deployment mismatch, broken canonical URL or unknown SHA                | Omit hosted URL; use repository/package links                                                              |
-| Third member attribution unresolved                                     | Resolve before final public presentation/export; do not invent                                             |
+| Additional development attribution requested                             | Use only confirmed evidence; current narration needs no extra attribution                                  |
 | Privacy/organizer clearance missing                                     | No privacy assurance, approval claim or public-hosted readiness claim                                      |
 
 ## Fill before final export
 
-- Third member / confirmed contribution: **[pending]**
+- Third member: **Deva**; presents slides 8–14. No separate development contribution supplied.
 - Final deck: `AgentGate-Final-Pitch.pptx`; optional PDF: **[not supplied]**
 - Actual staging URL / SHA / timestamp: **[pending verification]**
 - Hosted privacy evidence: **[pending]**

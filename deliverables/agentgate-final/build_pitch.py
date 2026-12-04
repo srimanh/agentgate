@@ -9,6 +9,7 @@ from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
 
 OUT=Path(__file__).resolve().parent
 ROOT=OUT.parent.parent
@@ -81,8 +82,12 @@ text(s,'→',5.2,4.45,.6,.8,30,BG);text(s,'→',10.2,4.45,.6,.8,30,BG)
 text(s,'Hook JSON = the decision the agent host receives.',.8,7.3,14,.6,23,BG)
 
 s=base('Show the policy','Try the dangerous command. See why.',50,'Use this screenshot as the reliable offline demonstration. It is a historical playground capture, showing a shell command matched to a blocking rule and a safer suggestion. The browser playground is not proof that a host hook is installed or that Slack and the hosted API are connected. Explain the reason, not just the red label.')
-shot(s,'playground.png',.8,2.65,12.0,'Historical playground UI · shell rule explanation · not live hosted evidence')
-text(s,'Deletes home-folder files → BLOCKED',.8,7.65,14.4,.65,30,RED,True)
+shot(s,'playground.png',.8,2.85,11.1,'Historical playground UI · not live hosted evidence')
+rect(s,12.2,2.85,3,4.7,RED)
+text(s,'STOP',12.45,3.15,2.5,.8,38,BG,True)
+text(s,'Home-folder\ndeletion.',12.45,4.45,2.5,1.3,25,BG,True)
+text(s,'Rule explains\nthe risk.',12.45,6.35,2.5,.9,21,BG)
+text(s,'Know why it stopped. Choose a safer path.',.8,7.65,14.4,.65,29,CREAM,True)
 
 s=base('The human checkpoint','Risky does not always mean forbidden.',45,'Continue with force-push as a second example. Rewriting shared history may be intentional, so the policy asks rather than blindly allowing or permanently blocking it. The approval path gives a person the command, context and rule. Do not describe this historical sample event as a live approval during the presentation.')
 shot(s,'event-command.png',.8,2.85,9.8,'Historical sample event · synthetic demo context')
@@ -98,8 +103,10 @@ text(s,'Atomic = the database accepts only one valid final decision.',.8,7.5,14,
 
 s=base('Visible accountability','The decision leaves a trail.',40,'Show the full historical event detail. It connects the command, target, rule and sample approval timeline so a reviewer can understand what happened. The all-zero-style event ID and demo context are sample data. This screenshot is not a claim of production adoption, customer analytics or current deployment connectivity.')
 shot(s,'event.png',.8,2.6,8.0,'Historical demo record · not private customer data')
-text(s,'Rewrites shared\nhistory → ASK\na person',10,2.8,5.2,2.3,31,AMBER,True)
-text(s,'What happened?\nWhy this rule?\nWho decided?',10,5.65,5.2,2.2,27,CREAM,True)
+text(s,'No more\n“what happened?”',9.55,2.85,5.65,1.7,34,GREEN,True)
+for y,n,label in [(5.0,'01','The command'),(5.9,'02','The matched rule'),(6.8,'03','The human decision')]:
+    text(s,n,9.55,y,.7,.5,20,AMBER,True)
+    text(s,label,10.4,y,4.9,.6,25,CREAM,True)
 
 s=base('Behind the product','Local speed. Connected judgment.',50,'Explain the architecture without reading every technology. The TypeScript CLI and YAML policy evaluate locally. Only the ask path needs the Node approval API and Slack. Supabase Postgres stores approval state and events. The Next dashboard reads on the server behind signed sessions. Service-role credentials are not sent to the browser. Public playground and authenticated dashboard are different surfaces.',True)
 for x,y,w,h,col,title,body in [(.8,2.9,4.2,2.2,GREEN,'LOCAL','CLI + YAML policy'),(6,2.9,4.4,2.2,AMBER,'APPROVAL API','Pending → final decision'),(11.4,2.9,3.8,2.2,RED,'SLACK','Human choice'),(6,6,4.4,1.5,'DDDACE','POSTGRES','Events + approvals'),(11.4,6,3.8,1.5,'DDDACE','DASHBOARD','Server-side reads')]:
@@ -122,10 +129,15 @@ text(s,'1,955',.8,2.65,7,1.65,92,GREEN,True);text(s,'tests in verified code snap
 text(s,'0',8.7,2.65,5,1.65,92,AMBER,True);text(s,'production audit findings',8.8,4.5,6,.9,26)
 rect(s,.8,6.15,14.4,1.55,'272D25');text(s,'BUILD PASSED  /  b436a92',1.1,6.4,6.5,.6,24,GREEN,True);text(s,'Staging isolated. Hosted verification pending.',8,6.4,6.8,.85,21)
 
-s=base('Three-person team','Ownership made the system connect.',40,'Historical contribution statements are limited to confirmed facts. Sriman led major development, integration and release coordination. Abhinivesh handled staging setup and deployment. The third teammate’s name and actual contribution need confirmation; replace the editable placeholders before presenting. Exactly two presenters: Abhinivesh presents slides 1–7 and 15; [NAME] presents slides 8–14. Sriman is credited technical lead and is not presenting or participating in the recording. Speaking assignments do not imply historical ownership.',True)
-for x,n,name,role,col in [(.8,'01','Sriman','Lead development\nIntegration\nRelease coordination',GREEN),(5.9,'02','Abhinivesh','Staging setup\nDeployment',AMBER),(11,'03','[NAME]','[Confirm actual\ncontribution]',RED)]:
-    rect(s,x,2.9,4.2,.12,col);text(s,n,x,3.3,4,.6,26,BG);text(s,name,x,4.1,4.25,1,29,BG,True);text(s,role,x,5.4,4.2,1.9,24,BG)
-text(s,'Presenters: Abhinivesh 1–7 + 15 / [NAME] 8–14. Sriman: technical lead, not presenting.',.8,7.9,14.4,.5,16,BG)
+s=base('The people behind AgentGate','Three people. One safety gate.',40,'Confirmed contributors: Sriman, Abhinivesh and Deva. Sriman led major development, integration and release coordination. Abhinivesh handled staging setup and deployment. Deva’s historical contribution is not confirmed, so no specific work is attributed. Backstage only: Abhinivesh presents slides 1–7 and 15; Deva presents slides 8–14. Sriman is credited technical lead and is not presenting or participating in the recording. Speaking assignments do not imply historical ownership.',True)
+# Equal visual weight for all contributors; only confirmed work is attributed.
+for x,initial,name,role,col in [(.8,'S','Sriman','Lead development\nIntegration + release',GREEN),(5.9,'A','Abhinivesh','Staging setup\nDeployment',AMBER),(11,'D','Deva','',RED)]:
+    rect(s,x,2.95,4.2,4.65,'E8E5DB')
+    rect(s,x+.3,3.3,1.2,1.2,col,MSO_SHAPE.OVAL)
+    text(s,initial,x+.3,3.43,1.2,.8,34,BG,True).text_frame.paragraphs[0].alignment=PP_ALIGN.CENTER
+    text(s,name,x+.3,4.95,3.65,.75,28,BG,True)
+    rect(s,x+.3,5.9,.65,.055,col)
+    text(s,role,x+.3,6.25,3.6,1.1,21,BG)
 
 s=base('Current boundary → next milestone','Earn trust before expanding scope.',40,'Keep the scope honest. Historical screenshots demonstrate the interface. Current API status is not connected; isolated staging exists, but hosted privacy and clean event verification remain pending. The original published package is agentgate-guard 0.1.0 with executable agentgate, and its original 120-second behavior differs from explicit current 900-second client/server/init configuration. Org identity, OAuth, invites and tenancy are future work, not shipped features.')
 shot(s,'not-connected.png',.8,2.85,8.2,'Historical empty state · not proof of latest deployment or privacy')
@@ -139,8 +151,9 @@ text(s,'A safety gate for the moment before execution.',.8,6.7,14,.8,28)
 text(s,'Questions?',.8,7.65,14,.6,22,GREEN)
 
 assert len(prs.slides)==15
-prs.save(OUT/'AgentGate-Final-Pitch.pptx')
-lines=['# AgentGate — final slide outline','','15 slides · 650 seconds / 10m 50s suggested narration · 15-minute slot leaves 4m 10s for transitions + Q&A.','', 'Screenshots: genuine historical repository captures, cropped with Pillow. No customer metrics or private records. Screenshot 8 is a synthetic demo event; other images are public product UI or empty state. Historical imagery is not proof of current hosted deployment/privacy.','', 'Two presenters: Abhinivesh slides 1–7 + 15; [NAME] slides 8–14. Sriman is credited technical lead, not a speaker. Three project contributors; speaking allocations do not assert historical contributions. Replace [NAME] and contribution placeholder before presenting.','']
+for filename in ('AgentGate-Final-Pitch.pptx', 'AgentGate-JUDGES-V3.pptx'):
+    prs.save(OUT/filename)
+lines=['# AgentGate — final slide outline','','15 slides · 650 seconds / 10m 50s suggested narration · 15-minute slot leaves 4m 10s for transitions + Q&A.','', 'Screenshots: genuine historical repository captures, cropped with Pillow. No customer metrics or private records. Screenshot 8 is a synthetic demo event; other images are public product UI or empty state. Historical imagery is not proof of current hosted deployment/privacy.','', 'Backstage only — two presenters: Abhinivesh slides 1–7 + 15; Deva slides 8–14. Sriman is credited technical lead, not a speaker. Three confirmed contributors; speaking allocations do not assert historical contributions. Deva’s historical contribution remains unconfirmed and is not attributed on slides.','']
 for i,(k,title,seconds,note) in enumerate(slides,1):lines += [f'## {i:02d}. {title.replace(chr(10), " ")} — {seconds}s',f'**Beat:** {k}.',note,'']
 lines+=['## Rebuild + provenance','Run `python3 deliverables/agentgate-final/build_pitch.py`. Existing python-pptx and Pillow required; no install/network/server. Sources: `docs/product/screenshots/`. Assets are cropped, never reconstructed screenshots. Hero crop intentionally excludes stale statistics, incident ticker and obsolete install command.','', 'Verified stack: dashboard package manifest Next ^16.5.0, React ^19.0.0, Tailwind ^3.4.19, Vitest ^2.1.9; CI Node 22 (root engine >=20). Evidence snapshot 1,955 tests / zero production audit findings / build pass supplied in task brief for b436a92, not rerun by generator.','', 'Package caveat: published `agentgate-guard@0.1.0`, executable `agentgate`, original 120s timeout; current client/server/init must explicitly agree on 900s. API fallback can be ask: no universal fail-closed claim. Host coverage depends on installed supported hooks. Staging isolation confirmed; hosted privacy, event clearance and source update unverified; production unchanged.']
 lines += ['', '## Validation / preview limitation', 'Structural validation: 15 slides, 15 speaker-note sections, five embedded screenshot placements, all shapes within slide bounds. Slides 5, 6 and 8 include large plain-language decision callouts; screenshot text remains supporting detail. Architecture lower-card body boxes stay within card fills; source-level line-fit estimates only, not rendered text-fit verification. Visual rendering still needs PowerPoint/Keynote review. LibreOffice PDF export attempted, but `/opt/homebrew/bin/soffice` points to missing `/Applications/LibreOffice.app/Contents/MacOS/soffice`; no PDF produced. No installs or servers used.']

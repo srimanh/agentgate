@@ -1,6 +1,6 @@
 # AgentGate — final pitch package
 
-**15 slides · 1,385 spoken words per script · target 10:50 · 10–12-minute narration.** A 15-minute slot leaves 4:10 for transitions and questions. No guarantee of judging outcome.
+**15 slides · 1,394 spoken words per script · target 10:50 · 10–12-minute narration.** A 15-minute slot leaves 4:10 for transitions and questions. No guarantee of judging outcome.
 
 ## Start here
 
@@ -31,7 +31,7 @@
 ## Two presenters; three project members
 
 - Abhinivesh (Abhi): speaks/records slides 1–7 + 15. Confirmed project contribution: staging setup and deployment.
-- [NAME]: speaks/records slides 8–14. Confirm name and actual contribution before public presentation or final audio export.
+- Deva: speaks/records slides 8–14. No separate development contribution claimed.
 - Sriman: major technical lead, development, integration and release coordination. **Not presenting or recording; no live role or handover.**
 
 Speaking assignments do not establish development ownership. No invented percentages. Handover only after slide 7 and after slide 14. Check deck notes/outline speaker labels against this latest two-presenter correction; script changes do not certify those labels updated.
@@ -49,4 +49,4 @@ Speaking assignments do not establish development ownership. No invented percent
 
 ## Release gate
 
-Confirm [NAME] and contribution; check two-presenter notes; rehearse actual duration. Verify staging before sharing hosted link. Until hosted checks pass, use labeled historical captures, optional rehearsed policy-only test, and repository/package links.
+Check confirmed Abhi/Deva speaker allocation and team credits; rehearse actual duration. Verify staging before sharing hosted link. Until hosted checks pass, use labeled historical captures, optional rehearsed policy-only test, and repository/package links.
