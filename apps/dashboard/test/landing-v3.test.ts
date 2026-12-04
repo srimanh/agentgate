@@ -16,6 +16,15 @@ import { BYPASSES } from "@/lib/proof";
 import { SHIPPED_RULES } from "@/lib/landing-rules";
 
 describe("bypass log 'now' verdicts match the engine", () => {
+  it("keeps illustrative policy and browser default at 15 minutes", () => {
+    expect(DEFAULT_POLICY.approval.timeout_seconds).toBe(900);
+    expect(
+      buildLines(DEFAULT_TOGGLES)
+        .find((line) => line.id === "timeout")
+        ?.toks.map((tok) => tok.t)
+        .join(""),
+    ).toBe("timeout_seconds: 900");
+  });
   it.each(BYPASSES.map((b) => [b.input, b] as const))("%s", (_i, b) => {
     if (b.now.rule) expect(KNOWN_RULE_IDS).toContain(b.now.rule);
     if (b.check?.kind !== "engine") return;
@@ -114,7 +123,7 @@ describe("motion helpers", () => {
     expect(cursorLabel({ tagName: "DIV" })).toBeNull();
   });
   it("mmss", () => {
-    expect(mmss(120)).toBe("2:00");
+    expect(mmss(900)).toBe("15:00");
     expect(mmss(9.2)).toBe("0:10");
     expect(mmss(-1)).toBe("0:00");
   });

@@ -135,7 +135,7 @@ Issues: API-3 [#23](https://github.com/srimanh/agentgate/issues/23), CLI-ASK [#3
 | REST resource design (`POST /approvals`, `GET /approvals/:id`) | Next.js route handlers |
 | State machines: pending, approved, denied, expired | Draw the four states and arrows |
 
-**Scenario practice:** sketch the timeline when Priya does not answer for 2 minutes. What does the agent see?
+**Scenario practice:** sketch the timeline when Priya does not answer for 15 minutes (the source-tree default; published npm `0.1.0` needs explicit `approval.timeout_seconds: 900` and matching server configuration). What does the agent see?
 
 ### Day 3: MCP proxy
 Issues: CLI-4 [#28](https://github.com/srimanh/agentgate/issues/28), CLI-5 [#29](https://github.com/srimanh/agentgate/issues/29), CLI-6 [#30](https://github.com/srimanh/agentgate/issues/30)

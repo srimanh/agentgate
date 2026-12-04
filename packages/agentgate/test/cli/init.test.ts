@@ -66,7 +66,7 @@ describe("agentgate init (CLI-1)", () => {
         PreToolUse: [
           {
             matcher: "*",
-            hooks: [{ type: "command", command: "npx agentgate hook", timeout: 130 }],
+            hooks: [{ type: "command", command: "npx agentgate hook", timeout: 910 }],
           },
         ],
       },
@@ -81,7 +81,7 @@ describe("agentgate init (CLI-1)", () => {
     expect(readFileSync(join(dir, ".claude", "settings.json"), "utf8")).toBe(firstSettings);
     const settings = JSON.parse(firstSettings);
     expect(settings.hooks.PreToolUse).toHaveLength(1);
-    expect(settings.hooks.PreToolUse[0].hooks[0].timeout).toBe(130);
+    expect(settings.hooks.PreToolUse[0].hooks[0].timeout).toBe(910);
   });
 
   it("preserves custom agentgate.yaml, unrelated settings, and existing PreToolUse hooks", () => {
@@ -122,7 +122,7 @@ describe("agentgate init (CLI-1)", () => {
     expect(settings.hooks.PreToolUse[1].hooks[0]).toEqual({
       type: "command",
       command: "npx agentgate hook",
-      timeout: 130,
+      timeout: 910,
     });
   });
 
@@ -151,7 +151,7 @@ describe("agentgate init (CLI-1)", () => {
     writeFileSync(join(dirNoApproval, "agentgate.yaml"), "version: 1\nproject: minimal\n");
     runInit(dirNoApproval);
     const s1 = JSON.parse(readFileSync(join(dirNoApproval, ".claude", "settings.json"), "utf8"));
-    expect(s1.hooks.PreToolUse[0].hooks[0].timeout).toBe(130);
+    expect(s1.hooks.PreToolUse[0].hooks[0].timeout).toBe(910);
 
     const dirEmptyApproval = makeTempRepo();
     writeFileSync(
@@ -160,16 +160,16 @@ describe("agentgate init (CLI-1)", () => {
     );
     runInit(dirEmptyApproval);
     const s2 = JSON.parse(readFileSync(join(dirEmptyApproval, ".claude", "settings.json"), "utf8"));
-    expect(s2.hooks.PreToolUse[0].hooks[0].timeout).toBe(130);
+    expect(s2.hooks.PreToolUse[0].hooks[0].timeout).toBe(910);
   });
 
   it.each([
-    ["missing timeout", undefined, 130, true],
-    ["insufficient timeout 60", 60, 130, true],
-    ["invalid string timeout", "60", 130, true],
-    ["invalid non-positive timeout", 0, 130, true],
-    ["invalid float timeout", 120.5, 130, true],
-    ["equal timeout 130", 130, 130, false],
+    ["missing timeout", undefined, 910, true],
+    ["insufficient timeout 60", 60, 910, true],
+    ["invalid string timeout", "60", 910, true],
+    ["invalid non-positive timeout", 0, 910, true],
+    ["invalid float timeout", 120.5, 910, true],
+    ["equal timeout 910", 910, 910, false],
     ["larger timeout 1200", 1200, 1200, false],
   ])(
     "migrates existing AgentGate hook idempotently (%s)",
@@ -291,12 +291,12 @@ describe("agentgate init (CLI-1)", () => {
     const parsed = JSON.parse(readFileSync(settingsPath, "utf8"));
     expect(parsed.hooks.PreToolUse).toHaveLength(2);
     expect(parsed.hooks.PreToolUse[0].hooks).toEqual([
-      { type: "command", command: "npx --no-install agentgate hook", timeout: 130 },
+      { type: "command", command: "npx --no-install agentgate hook", timeout: 910 },
       { type: "command", command: 'echo "agentgate hook"' },
       { type: "prompt", command: "npx agentgate hook", prompt: "check" },
     ]);
     expect(parsed.hooks.PreToolUse[1].hooks).toEqual([
-      { type: "command", command: "agentgate", args: ["hook"], timeout: 130 },
+      { type: "command", command: "agentgate", args: ["hook"], timeout: 910 },
       { type: "command", command: "grep agentgate hook README.md", timeout: 15 },
     ]);
   });
@@ -478,7 +478,14 @@ describe("agentgate init (CLI-1)", () => {
     for (const tc of cases) {
       const res = runBuiltCli(dir, ["hook"], JSON.stringify(tc.payload));
       expect(res.status, tc.label).toBe(0);
-      expect(res.stderr, tc.label).toBe("");
+      if (tc.expectedDecision === "deny") {
+        expect(res.stderr, tc.label).toContain("BLOCK");
+        expect(res.stderr, tc.label).toContain(`rule: ${tc.expectedRule}`);
+        expect(res.stderr, tc.label).toContain("safer:");
+        expect(res.stderr, tc.label).not.toContain("\x1b[");
+      } else {
+        expect(res.stderr, tc.label).toBe("");
+      }
       const parsed = JSON.parse(res.stdout);
       expect(parsed.hookSpecificOutput.hookEventName).toBe("PreToolUse");
       expect(parsed.hookSpecificOutput.permissionDecision).toBe(tc.expectedDecision);
@@ -514,7 +521,10 @@ describe("agentgate init (CLI-1)", () => {
       JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: "rm -rf /" } }),
     );
     expect(fallbackRes.status).toBe(0);
-    expect(fallbackRes.stderr).toBe("");
+    expect(fallbackRes.stderr).toContain("BLOCK");
+    expect(fallbackRes.stderr).toContain("rule: shell.rm-rf");
+    expect(fallbackRes.stderr).toContain("safer:");
+    expect(fallbackRes.stderr).not.toContain("\x1b[");
     const fallbackOut = JSON.parse(fallbackRes.stdout);
     expect(fallbackOut.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(fallbackOut.hookSpecificOutput.permissionDecisionReason).toContain("[shell.rm-rf]");

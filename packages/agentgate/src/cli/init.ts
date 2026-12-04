@@ -124,7 +124,7 @@ function isAgentGateCommandHook(hook: unknown): hook is Record<string, unknown> 
 
 /**
  * Read `approval.timeout_seconds` safely from `agentgate.yaml` (or the bundled
- * template) without invoking the full rules engine. Defaults to 120s only when
+ * template) without invoking the full rules engine. Defaults to 900s only when
  * `approval` or `approval.timeout_seconds` is absent, preserving minimal custom policies.
  */
 function readApprovalTimeoutSeconds(yamlFile: string): number {

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { Badge, Card, SectionLabel } from "@/components/ui";
 import { approvalTimeline, isEventId, type FeedApproval, type FeedEvent } from "@/lib/feed";
 import { GENERIC_ERROR } from "@/lib/use-live";
-import { browserDb, hasBrowserDb } from "@/lib/supabase-browser";
 import { demoApprovals, demoEvents } from "@/lib/demo";
 import { CopyButton } from "./CopyButton";
 import { fullTime } from "./format";
@@ -16,13 +15,20 @@ type State =
   | { kind: "error" }
   | { kind: "ok"; event: FeedEvent; approvals: FeedApproval[] };
 
-/** DSH-2: one event + its approval history, fetched with the anon key (RLS read). */
-/** Sample rows are used only when `demo` (from `?demo=1`) is set and no DB env exists. */
-export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }) {
+/** DSH-2: one event + its approval history, fetched through the authenticated dashboard API. */
+export function EventDetail({
+  id,
+  demo = false,
+  connected = true,
+}: {
+  id: string;
+  demo?: boolean;
+  connected?: boolean;
+}) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
-    if (!hasBrowserDb()) {
+    if (!connected) {
       if (!demo) {
         setState({ kind: "offline" });
         return;
@@ -37,33 +43,27 @@ export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }
       setState({ kind: "missing" });
       return;
     }
-    let alive = true;
-    void browserDb().then((db) => {
-      if (!db || !alive) return;
-      return Promise.all([
-        db.from("events").select("*").eq("id", id).maybeSingle(),
-        db.from("approvals").select("*").eq("event_id", id).order("created_at"),
-      ]).then(([ev, ap]) => {
-        if (!alive) return;
-        if (ev.error) {
-          console.error("[agentgate] loading event failed", ev.error);
-          setState({ kind: "error" });
-        } else if (ap.error) {
-          console.error("[agentgate] loading approvals failed", ap.error);
-          setState({ kind: "error" });
-        } else if (!ev.data) setState({ kind: "missing" });
-        else
-          setState({
-            kind: "ok",
-            event: ev.data as FeedEvent,
-            approvals: (ap.data ?? []) as FeedApproval[],
-          });
+    const controller = new AbortController();
+    setState({ kind: "loading" });
+    void fetch(`/api/dashboard/read?view=detail&id=${encodeURIComponent(id)}`, {
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+    })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (response.status === 404) {
+          setState({ kind: "missing" });
+          return;
+        }
+        if (!response.ok) throw new Error("Dashboard read failed");
+        const data = (await response.json()) as { event: FeedEvent; approvals: FeedApproval[] };
+        if (!controller.signal.aborted) setState({ kind: "ok", ...data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ kind: "error" });
       });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [id, demo]);
+    return () => controller.abort();
+  }, [id, demo, connected]);
 
   if (state.kind === "loading")
     return (
@@ -73,10 +73,7 @@ export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }
     );
   if (state.kind === "offline")
     return (
-      <Notice
-        title="Not connected"
-        body="Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to load events."
-      />
+      <Notice title="Not connected" body="Ask your admin to configure the dashboard database." />
     );
   if (state.kind === "error") return <Notice title="Could not load event" body={GENERIC_ERROR} />;
   if (state.kind === "missing")
@@ -90,13 +87,16 @@ export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }
   const e = state.event;
   return (
     <article className="flex flex-col gap-10">
-      {demo && !hasBrowserDb() && <DemoBanner />}
+      {demo && !connected && <DemoBanner />}
       <header className="flex flex-col gap-4">
         <p className="ag-label tabular-nums">Event · {e.id}</p>
         <div className="flex flex-wrap items-center gap-4">
-          <Badge verdict={e.decision} className="px-3 py-1 text-sm">
-            {e.decision}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="ag-label">Policy verdict</span>
+            <Badge verdict={e.decision} className="px-3 py-1 text-sm">
+              {e.decision}
+            </Badge>
+          </div>
           <h1 className="font-display text-3xl font-semibold tracking-tightest sm:text-4xl">
             {e.rule}
           </h1>
@@ -156,7 +156,7 @@ export function EventDetail({ id, demo = false }: { id: string; demo?: boolean }
       )}
 
       <section className="flex flex-col gap-3">
-        <SectionLabel index={e.ai_explanation ? "04" : "03"}>Approval</SectionLabel>
+        <SectionLabel index={e.ai_explanation ? "04" : "03"}>Approval timeline</SectionLabel>
         {state.approvals.length === 0 ? (
           <p className="text-sm text-muted">
             {e.decision === "ask" ? "No approval request recorded." : "No approval needed."}
