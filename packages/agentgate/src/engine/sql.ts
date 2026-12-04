@@ -32,6 +32,8 @@ interface Statement {
   type?: string;
   keyword?: string;
   where?: unknown;
+  /** Data-modifying CTEs execute independently of the enclosing query. */
+  with?: { stmt?: Statement }[] | null;
   /** ALTER TABLE sub-actions, e.g. `{ action: "drop", resource: "column" }`. */
   expr?: { action?: string; resource?: string }[];
 }
@@ -144,28 +146,126 @@ const hitsEveryRow = (s: Statement): boolean => !isRealFilter(s.where);
 const dropsColumn = (s: Statement): boolean =>
   s.type === "alter" && (s.expr ?? []).some((e) => e.action === "drop" && e.resource === "column");
 
-/** Replace SQL comments with a space. Crude (ignores quotes) but errs toward matching. */
-const stripComments = (sql: string): string =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+/** Read only keywords and punctuation for fallback checks; never inspect literal contents. */
+function fallbackTokens(sql: string): string[] {
+  const tokens: string[] = [];
+  const next = /\s+|--[^\r\n]*|\/\*|(?:[eE])?'|"|\$(?:[a-zA-Z_]\w*)?\$|[a-zA-Z_][\w$]*|./gsy;
+  while (next.lastIndex < sql.length) {
+    const token = next.exec(sql)![0];
+    if (token === "/*") {
+      const markers = /\/\*|\*\//g;
+      markers.lastIndex = next.lastIndex;
+      let depth = 1;
+      for (let marker; depth && (marker = markers.exec(sql));) {
+        depth += marker[0] === "/*" ? 1 : -1;
+      }
+      next.lastIndex = depth ? sql.length : markers.lastIndex;
+    } else if (token.endsWith("'") || token === '"') {
+      const quote = token.at(-1)!;
+      let i = next.lastIndex;
+      while (i < sql.length) {
+        const ch = sql[i++];
+        if (token.length === 2 && ch === "\\") i++;
+        if (ch === quote) {
+          if (sql[i] !== quote) break;
+          i++;
+        }
+      }
+      next.lastIndex = i;
+      tokens.push(quote === '"' ? "<quoted-id>" : "<literal>");
+    } else if (token.length >= 2 && token[0] === "$" && token.endsWith("$")) {
+      const end = sql.indexOf(token, next.lastIndex);
+      next.lastIndex = end === -1 ? sql.length : end + token.length;
+      tokens.push("<literal>");
+    } else if (!/^\s|^--/.test(token)) {
+      tokens.push(token.toLowerCase());
+    }
+  }
+  return tokens;
+}
 
-/** Fallback when the parser fails. Errs on the side of blocking. */
+/** Only words at the mutation's own level count as its WHERE clause. */
+function mutationHasWhere(tokens: string[], from: number): boolean {
+  let depth = 0;
+  for (let i = from; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === "(") depth++;
+    else if (token === ")" && depth-- === 0) break;
+    else if (depth === 0 && token === ";") break;
+    else if (depth === 0 && token === "where") return true;
+  }
+  return false;
+}
+
+const IDENTIFIER = "(?:[a-z_][\\w$]*|<quoted-id>)";
+const QUALIFIED = `${IDENTIFIER}(?: \\. ${IDENTIFIER})*`;
+const DROP_INDEX = new RegExp(
+  `^drop index (?:concurrently )?(?:if exists )?${QUALIFIED}(?: , ${QUALIFIED})*(?: cascade| restrict)?(?: ;)?$`,
+);
+const DROP_CONSTRAINT = new RegExp(
+  `^alter table (?:if exists )?(?:only )?${QUALIFIED} drop constraint (?:if exists )?${IDENTIFIER}(?: cascade| restrict)?(?: ;)?$`,
+);
+
+/** Unsupported syntax can block on clear evidence. Otherwise ask, with two narrow legacy exceptions. */
 function checkUnparsed(raw: string, r: Policy["rules"]["sql"], safe: boolean): Decision | null {
-  // Postgres treats comments as whitespace; strip them so `DROP/**/COLUMN` cannot hide.
-  const sql = stripComments(raw);
-  if (r.block_drop && /\bdrop\s+(table|database|schema)\b/i.test(sql))
-    return block("sql.no-drop", "DROP is not allowed");
-  // Any ALTER TABLE ... DROP that is not clearly a constraint counts as a column drop.
-  if (r.block_drop && /\balter\s+table\b[^;]*\bdrop\b(?!\s*constraint\b)/i.test(sql))
-    return block("sql.no-drop-column", "ALTER TABLE ... DROP COLUMN is not allowed");
-  if (r.block_truncate && /\btruncate\b/i.test(sql))
-    return block("sql.no-truncate", "TRUNCATE is not allowed");
-  if (!safe && /\bdrop\s+index\b/i.test(sql)) return askDropIndex();
-  return null;
+  const tokens = fallbackTokens(raw);
+  const text = tokens.join(" ");
+  if (DROP_INDEX.test(text)) return safe ? null : askDropIndex();
+  if (DROP_CONSTRAINT.test(text)) return null;
+  for (let i = 0; i < tokens.length; i++) {
+    const word = tokens[i];
+    const after = tokens[i + 1];
+    if (
+      r.block_drop &&
+      word === "drop" &&
+      ["table", "database", "schema", "sequence", "function", "materialized", "owned"].includes(
+        after,
+      )
+    )
+      return block("sql.no-drop", "DROP is not allowed");
+    if (r.block_drop && word === "alter" && after === "table") {
+      for (let j = i + 2; j < tokens.length && tokens[j] !== ";"; j++) {
+        if (tokens[j] === "drop" && tokens[j + 1] !== "constraint")
+          return block("sql.no-drop-column", "ALTER TABLE ... DROP COLUMN is not allowed");
+      }
+    }
+    if (r.block_truncate && word === "truncate")
+      return block("sql.no-truncate", "TRUNCATE is not allowed");
+    if (
+      r.block_delete_without_where &&
+      word === "delete" &&
+      after === "from" &&
+      !mutationHasWhere(tokens, i + 2)
+    )
+      return noDelete();
+    if (
+      r.block_update_without_where &&
+      word === "update" &&
+      /^(?:[a-z_]|<quoted-id>)/.test(after ?? "") &&
+      tokens[i - 1] !== "for" &&
+      !mutationHasWhere(tokens, i + 2)
+    )
+      return noUpdate();
+  }
+  return ask("sql.unparsed", "SQL syntax could not be verified");
 }
 
 /** DROP INDEX loses no data but can stall queries: ask unless the target is known non-prod. */
 const askDropIndex = (): Decision =>
   ask("sql.drop-index-prod", "DROP INDEX on a production or unknown target");
+const noDelete = (): Decision =>
+  block("sql.no-delete-without-where", "DELETE without WHERE would remove every row");
+const noUpdate = (): Decision =>
+  block("sql.no-update-without-where", "UPDATE without WHERE would change every row");
+
+function* withStatements(statements: Statement[]): Generator<Statement> {
+  const pending = [...statements].reverse();
+  while (pending.length) {
+    const statement = pending.pop()!;
+    yield statement;
+    for (const cte of statement.with ?? []) if (cte.stmt) pending.push(cte.stmt);
+  }
+}
 
 /**
  * Check SQL against `rules.sql`. Returns null when nothing matches.
@@ -180,7 +280,7 @@ export function checkSql(sql: string, policy: Policy, target?: string): Decision
   if (!statements) return checkUnparsed(sql, r, safe);
 
   let pending: Decision | null = null;
-  for (const s of statements) {
+  for (const s of withStatements(statements)) {
     const type = (s.type ?? "").toLowerCase();
     if (type === "drop" && s.keyword?.toLowerCase() === "index") {
       if (!safe) pending ??= askDropIndex();
@@ -192,10 +292,8 @@ export function checkSql(sql: string, policy: Policy, target?: string): Decision
       return block("sql.no-drop", `DROP ${s.keyword ?? ""} is not allowed`.trim());
     if (r.block_truncate && type === "truncate")
       return block("sql.no-truncate", "TRUNCATE is not allowed");
-    if (r.block_delete_without_where && type === "delete" && hitsEveryRow(s))
-      return block("sql.no-delete-without-where", "DELETE without WHERE would remove every row");
-    if (r.block_update_without_where && type === "update" && hitsEveryRow(s))
-      return block("sql.no-update-without-where", "UPDATE without WHERE would change every row");
+    if (r.block_delete_without_where && type === "delete" && hitsEveryRow(s)) return noDelete();
+    if (r.block_update_without_where && type === "update" && hitsEveryRow(s)) return noUpdate();
   }
   return pending;
 }
