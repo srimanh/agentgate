@@ -53,7 +53,7 @@ npx agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json`. Everyone who pulls the repo is protected.
+Commit `agentgate.yaml` and `.claude/settings.json`. Add `.agentgate/` to `.gitignore`; it holds local loop state, not shared configuration. Inactive sessions expire after 24 hours. If a crashed hook leaves `.agentgate/state.lock`, remove that lock only after confirming no hook is still running. If state is corrupt, restore a known-good local copy or move it aside to reset counters.
 
 ### Verify the hook locally (no Claude Code account required)
 

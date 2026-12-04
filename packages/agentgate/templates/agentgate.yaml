@@ -48,7 +48,7 @@ rules:
     sensitive_files: [".env", "id_rsa", "id_ed25519", ".aws/credentials", ".npmrc"]
     # Network hostnames (and their subdomains) allowed when secret-like tokens appear; local reads stay allowed.
     allowed_domains: ["github.com", "registry.npmjs.org", "api.anthropic.com"]
-  # Session loop-breaker limits (in-memory per process unless persisted externally).
+  # CLI loop counters live in .agentgate/state.json. Add .agentgate/ to .gitignore.
   budget:
-    # Block after the same (session, tool, input) repeats more than this many times.
+    # Block after the same (session, tool, target, input) occurs more than this many times.
     max_repeats: 20
