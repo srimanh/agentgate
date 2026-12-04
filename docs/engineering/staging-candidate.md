@@ -32,6 +32,20 @@ Existing dependencies only; no installs (approximately 839 MiB disk free). Node 
 
 Local logs: `/tmp/agentgate-candidate-all-tests.log`, `/tmp/agentgate-candidate-dashboard-tests.log`, `/tmp/agentgate-candidate-typecheck.log` (not committed).
 
+## Fresh Node 22 verification (supersedes stale-dependency limits above)
+
+Parent reran checks on candidate `ae906b1f88038c196a33624352577f442b515881` after removing only generated build cache to recover disk space:
+
+- Node 22; `npm ci --ignore-scripts`: passed using exact lockfile.
+- Full `npm run ci`: passed formatting, lint, typechecks, 1,586 package tests and 310 dashboard tests (1,896 total).
+- `npm run build`: passed package build and Next.js **16.5.0** production build, including proxy and signed-read routes.
+- `npm audit --omit=dev --audit-level=moderate`: passed, **zero production dependency vulnerabilities**.
+- Socket-only disposable PostgreSQL **14 and 18**: `supabase/test/private-dashboard-acl.sh` passed on both. Verified table/column privilege revocation, preserved service writes and unrelated publication entries, migration idempotence, refusal/rollback for inherited grants, inherited service privileges and broad publication cases. No existing database touched; disposable clusters removed by test cleanup.
+
+Logs: `/tmp/agentgate-candidate-clean-{install,ci,build,audit}.log`, `/tmp/agentgate-candidate-pg14.log`, `/tmp/agentgate-candidate-pg18.log`.
+
+These results supersede the earlier stale-install runtime limitation. They do not cover hosted Supabase REST/Realtime, real Slack delivery, browser/Claude host behavior, or excluded approval UI/Slack branches. No production actions performed.
+
 ## Required gates
 
 Follow scratch `staging-pilot/RELEASE-PLAN.md` and its hosted privacy runbook. First provision isolated synthetic staging without production credentials/consumers. Install exact lockfile on a runner with capacity, use supported CI Node, rerun full CI/build and production dependency audit on actual candidate head. Independently review candidate and exact-head checks. Verify signed project-scoped dashboard before migration; database owner checks migration history, grants and publication. Only then apply migration in authorized isolated staging, verify both client roles denied REST and Realtime access, and signed reads/service writes continue working. Use forward migration if older migration already ran.
