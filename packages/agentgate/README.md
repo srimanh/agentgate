@@ -98,7 +98,7 @@ decide({ tool: "sql", input: "DROP TABLE users", sessionId: "s1", user: "ravi" }
 
 ## Remote human approval polling (`CLI-ASK`)
 
-When `agentgate hook` returns `ask` on a guarded action (for example a write to a server in `production_targets`, excluding internal `agentgate.error` or unknown-tool fallbacks) and `AGENTGATE_API_URL` is configured:
+When `AGENTGATE_API_URL` is configured, `agentgate hook` uses remote approval only for SQL tool calls that ask under `prod.approval` or `sql.drop-index-prod`. Shell calls, unreadable or unverified SQL, and other asks stay local.
 
 - **Environment variables**: set `AGENTGATE_API_URL` (`http:` or `https:`, with HTTPS recommended in production and no embedded URL credentials) and `AGENTGATE_PROJECT_KEY` (sent as `x-agentgate-key`). Never set or expose `SUPABASE_SERVICE_ROLE_KEY` in the CLI environment.
 - **Create & poll lifecycle**: sends one `POST /api/approvals` (no automatic retries) and polls `GET /api/approvals/:id` sequentially every `1000 ms` (`POLL_INTERVAL_MS`), using a bounded `5000 ms` per-request timeout (`APPROVAL_REQUEST_TIMEOUT_MS`) separated from best-effort telemetry timeouts (compatible with PR #68 reporting changes).

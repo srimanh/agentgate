@@ -151,6 +151,12 @@ describe("Production targets from MCP server names (ENG-5)", () => {
   ])("checks every SQL-ish value on production: %j asks", (input) =>
     expect(decideMcp("mcp__main-db__query", input)?.decision).toBe("ask"),
   );
+  it.each([
+    { sql: W, query: "UNVERIFIED FIXTURE" },
+    { sql: "UNVERIFIED FIXTURE", query: W },
+  ])("unverified SQL takes priority over remote approval: %j", (input) => {
+    expect(decideMcp("mcp__main-db__query", input)?.rule).toBe("sql.unparsed");
+  });
   it("block beats ask across values", () =>
     expect(decideMcp("mcp__main-db__query", { sql: W, query: "DROP TABLE users" })?.decision).toBe(
       "block",

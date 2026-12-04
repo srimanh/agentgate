@@ -225,7 +225,11 @@ function decideSql(action: Action, h: HookInput, policy: Policy): Decision {
     };
   return (inputs.length ? inputs : [""])
     .map((input) => decide({ ...action, input }, policy))
-    .reduce((a, b) => (RANK[b.decision] > RANK[a.decision] ? b : a));
+    .reduce((a, b) =>
+      RANK[b.decision] > RANK[a.decision] || (a.decision === "ask" && b.rule === "sql.unparsed")
+        ? b
+        : a,
+    );
 }
 
 /**
@@ -241,6 +245,9 @@ function unknownProdTool(server: string, policy: Policy): Decision | null {
     risk: "medium",
   };
 }
+
+// Remote approval can turn an ask into allow. Opt in only recognized SQL asks.
+const REMOTE_SQL_ASK_RULES = new Set(["prod.approval", "sql.drop-index-prod"]);
 
 const failSafe = (why: string): Decision => ({
   decision: "ask",
@@ -308,10 +315,9 @@ export async function runHook(
       : evaluated;
 
   if (
-    action &&
+    action?.tool === "sql" &&
     decision.decision === "ask" &&
-    remoteRule &&
-    action.tool === "sql" &&
+    REMOTE_SQL_ASK_RULES.has(decision.rule) &&
     !reviewReason &&
     hasApprovalApiUrl()
   ) {

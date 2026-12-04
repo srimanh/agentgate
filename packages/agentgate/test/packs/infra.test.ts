@@ -167,7 +167,7 @@ describe("Review bypasses (recommended preset)", () => {
     "aws --cli-binary-format raw-in-base64-out s3 ls",
     "mongosh -e 'db.stats()'",
     "echo hi | redis-cli GET k",
-    "echo 'select 1' | psql",
+    "psql -c 'select 1'",
     "systemctl status sshd",
     "terraform apply -destroy=false",
   ])("allows %s", (cmd) => expect(d(cmd)).toBe("allow"));
