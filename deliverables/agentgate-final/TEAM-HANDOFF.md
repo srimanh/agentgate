@@ -1,118 +1,120 @@
-# AgentGate — team handoff
+# AgentGate — three-person team handoff
 
-Use with `PRESENTATION-SCRIPT.md`. Goal: a clear four-minute story, one safe policy demonstration, and honest evidence. **Unchecked means pending, not passed.**
+**15 slides · 1,385 spoken words · target 10:50 within 10–12 minutes · 15-minute slot leaves 4:10 for transitions and questions.** Four-minute references are retired. Unchecked means pending, not passed.
 
-## Five-person split
+## Team ownership versus suggested speaking roles
 
-| Role                          | Owner                      | Before presenting                                                                                     | During presentation                                                    |
-| ----------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Story and timing              | Sriman                     | Rehearse 15 slides in four minutes; approve claims and fallback wording                               | Narrate; keep time; choose fallback when needed                        |
-| Staging and deployment        | Abhi                       | Deploy candidate in Vercel project `agentgate-staging`; record deployed SHA and verification evidence | Confirm go/no-go before start; no on-stage deploy                      |
-| CLI and policy demo           | Teammate 3 — [assign name] | Prepare isolated synthetic project, pinned package, initialized policy, verified block result         | Run only the policy-test command on slide 8                            |
-| Approval and dashboard demo   | Teammate 4 — [assign name] | Rehearse signed Slack flow and dashboard state; sanitize captures                                     | Operate verified synthetic flow, or show labeled diagram/local capture |
-| Evidence and stage operations | Teammate 5 — [assign name] | Collect links, test artifacts, privacy review and organizer response; prepare offline deck            | Advance slides, monitor timing, keep fallback ready                    |
+| Member                      | Historical contribution supported by brief                                                     | Suggested presentation duty                                                    |
+| --------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Sriman                      | Major technical lead: development, integration and release coordination; no percentage claimed | Not presenting or recording; no live role or handover                          |
+| Abhinivesh (Abhi)           | Staging infrastructure and deployment confirmed                                                | Slides 1–7 + 15; optional slide-5 CLI overlay, opening and close               |
+| Third teammate — **[NAME]** | **[CONFIRM ACTUAL CONTRIBUTION]**, do not infer from speaking role                             | Slides 8–14; event trail, architecture, engineering, evidence, team and future |
 
-## Current evidence — do not upgrade claims without proof
+Confirm third-member name/contribution before presenting or recording final audio. Suggested demo duty is not historical feature ownership. No fourth or fifth teammate is assumed.
 
-- Public npm package `agentgate-guard@0.1.0` verified; executable name is `agentgate`.
-- Latest candidate supplied for this handoff: `b436a92`, staging/onboarding-readiness; CI passed. Deployment of that candidate is **not confirmed** here.
-- Final Node22 combined CI rerun on tree equivalent to `b436a92`: **1,955 tests passed** (1,586 package + 369 dashboard). Local log: `/tmp/agentgate-final-ci.log`. Production dependency audit: **0 vulnerabilities**, `/tmp/agentgate-final-audit.json`.
-- Six-step setup is pilot configuration, **not** actual identity, organization accounts, or OAuth onboarding.
-- Signed dashboard reads and decision guards are implemented. Signed Slack workflow is implemented; new hosted staging end-to-end behavior is **unverified**.
-- Source approval default: **900 seconds**. Published `0.1.0` default: **120 seconds**, requiring explicit configuration for 900 seconds.
-- Staging Supabase project: `cyhrczlxfpyzbbtoigzj`; owner confirms synthetic-only data. This statement is **not hosted privacy proof**.
-- Abhi is deploying in Vercel project `agentgate-staging`. Canonical URL `https://agentgate-staging.vercel.app` was last reported **404 at `/setup`**. Do not describe it as the latest working deployment.
-- Hosted privacy proof: **pending**. Organizer approval: **not confirmed**. Neither is implied by package publication or CI.
+## Files and sequence
 
-## Link and evidence sheet
+- `FINAL-PRESENTATION-SCRIPT.md`: complete live narration, timings, handovers and five judge questions/answers.
+- `VIDEO-SCRIPT.md`: separate recorded narration, scenes and capture directions.
+- `PRESENTATION-SCRIPT.md`: entry point; no competing short version.
+- Exact `SLIDE-OUTLINE.md` sequence: 1 title → 2 hypothetical incident → 3 traffic lights → 4 checkpoint → 5 playground block → 6 ask example → 7 state machine → 8 dashboard event → 9 architecture → 10 engineering → 11 stack → 12 evidence → 13 team → 14 future → 15 close.
+- Two presenters only: Abhi hands to [NAME] after slide 7; [NAME] hands back after slide 14. Sriman is credited on slide 13, not a speaker. Deck notes/outline speaker labels must reflect this latest correction before rehearsal; slide order stays unchanged. No completed setup capture is claimed.
 
-Replace placeholders with actual evidence; never invent a URL or confirmation.
+## Evidence ledger — do not upgrade without proof
 
-| Item                                   | Link / record                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------ |
-| Public package                         | https://www.npmjs.com/package/agentgate-guard/v/0.1.0                                |
-| Repository                             | https://github.com/srimanh/agentgate                                                 |
-| Candidate commit                       | https://github.com/srimanh/agentgate/commit/b436a92caf757d64de8224ae47e014159d90f2d0 |
-| Candidate CI                           | [CI run URL, SHA, completion time]                                                   |
-| Final combined 1,955-test report       | `/tmp/agentgate-final-ci.log` (Node22)                                               |
-| Final production dependency audit      | `/tmp/agentgate-final-audit.json` (zero vulnerabilities)                             |
-| Vercel candidate deployment            | [deployment URL, deployed SHA, timestamp — pending]                                  |
-| Canonical site                         | https://agentgate-staging.vercel.app — unverified; last `/setup` result 404          |
-| Synthetic-data owner confirmation      | [confirmation location and date]                                                     |
-| Hosted privacy checks                  | [evidence location — pending]                                                        |
-| Slack/dashboard rehearsal              | [sanitized evidence, request ID, deployment SHA, timestamp — pending]                |
-| Organizer response                     | [response location — not confirmed]                                                  |
-| Final slides / offline export          | [file or URL]                                                                        |
-| Safe CLI recording / dashboard capture | [file or URL, version and date]                                                      |
+| Item                         | Supported status / evidence                                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public package               | `agentgate-guard@0.1.0`; executable `agentgate`; https://www.npmjs.com/package/agentgate-guard/v/0.1.0                                          |
+| Repository                   | https://github.com/srimanh/agentgate                                                                                                            |
+| Latest application candidate | `b436a92caf757d64de8224ae47e014159d90f2d0`; required CI and Vercel previews reported passed; not proof canonical staging points here            |
+| Later documentation          | `07e4e6a` / `41303b3`; intended deployment source reported as `41303b3` on `staging/onboarding-readiness`; verify actual deployment SHA         |
+| Combined Node 22 result      | **1,955 passed**, 1,586 package + 369 dashboard; retained `evidence/ci-node22.log`                                                              |
+| Production dependency audit  | **0 vulnerabilities**, `evidence/production-audit.json`; not a full security audit                                                              |
+| Next build                   | Successful; `evidence/dashboard-build.log`                                                                                                      |
+| Stack                        | TypeScript, Node 22, YAML policy, Next.js 16, React 19, Tailwind 3, Vitest 2, Supabase Postgres, signed Slack callbacks, Vercel, GitHub Actions |
+| Staging                      | Isolated Supabase staging confirmed. Abhi fixing fork-main deployment source to intended candidate; deployed URL/SHA verification pending       |
+| Canonical URL                | `https://agentgate-staging.vercel.app`; earlier `/setup` reported 404. Recheck; do not publish as working without evidence                      |
+| Hosted privacy               | **Unverified**. Synthetic-only owner confirmation and signed endpoints are not complete privacy proof                                           |
+| Production                   | Unchanged; no production merge in this deliverable work                                                                                         |
+| Event/organizer clearance    | Unconfirmed; do not imply approval                                                                                                              |
+| Setup                        | Manual pilot guidance, not organization identity, OAuth, memberships or invitations                                                             |
+| Status API                   | Configuration status, not proof of connection                                                                                                   |
+| Captures                     | Existing genuine product screenshots are **historical**, not latest deployment, privacy or customer evidence                                    |
 
-## Readiness checklist
+## Before rehearsal — Abhi + [NAME]
 
-### Story and evidence — Sriman + Teammate 5
+- [ ] Confirm three names and actual contributions; replace all team placeholders in final audio and slides.
+- [ ] Confirm slide 11 stack, slide 12 evidence, slide 13 team; all 15 notes must match scripts and two-presenter allocation.
+- [ ] Rehearse 1,385 spoken words near 130 words/minute; target 10:50 including brief transitions, never use obsolete four-minute target.
+- [ ] Label incident hypothetical; no fabricated incident, adoption, savings, customer metrics or winning guarantee.
+- [ ] Keep future capabilities explicitly future: organizations, sign-in, OAuth, invitations, tenant isolation and broader host coverage.
+- [ ] Keep implementation claims bounded: local YAML matching and JSON hook responses; minimum local/server deadline; pending/unexpired atomic decisions; raw-body Slack signature/timestamp checks; signed dashboard sessions with service key server-side.
+- [ ] Do not describe unsupported paths or API fallback-to-ask as universal fail-closed enforcement.
+- [ ] Retain evidence files and exact candidate association; CI/build/audit do not prove production readiness.
 
-- [ ] Rehearse all 15 slides within four minutes, including screen changes.
-- [ ] Label the problem scenario “imagined”; no borrowed incident claims.
-- [ ] Use allow / ask / block only for supported, configured interception paths; no universal coverage claim.
-- [ ] Retain matching final combined test log when showing “1,955 tests passed.”
-- [ ] Mark future work clearly: organization accounts, OAuth, tenant isolation, invitations, observability.
-- [ ] Remove fabricated metrics, compliance claims, customer adoption, and unverified production-readiness language.
-- [ ] Record organizer requirements and response. If approval is required but absent, do not represent the hosted pilot as approved or open it to participants.
+## Before rehearsal — Abhi
 
-### Deployment and privacy — Abhi + Teammate 5
+- [ ] Record actual deployed URL, SHA, branch and timestamp. Verify intended source rather than assuming a Vercel preview or docs head is canonical deployment.
+- [ ] Check `/setup`, dashboard routes and canonical routing. Do not deploy or change production on stage.
+- [ ] Confirm synthetic-only data; inspect Slack, terminal and screenshots for secrets/private records.
+- [ ] Record hosted authorization/privacy checks, including unauthorized reads and decisions rejected. Keep gaps visible.
+- [ ] Record organizer response if required. No implied clearance or public-hosted readiness without evidence.
+- [ ] Keep credentials out of deck, audio, terminal capture and handoff.
 
-- [ ] Record actual deployment URL, SHA and timestamp; match intended candidate rather than assuming latest.
-- [ ] Open actual deployed `/setup` and required dashboard routes; record results. Separately recheck canonical routing before sharing it.
-- [ ] Confirm synthetic-only fixtures; inspect visible dashboard, Slack messages and captures for secrets or personal data.
-- [ ] Record hosted privacy checks, including unauthorized dashboard reads and decision attempts being rejected. Do not treat signed endpoints alone as complete privacy verification.
-- [ ] Keep credentials out of slides, terminal history shown on stage, captures, and this handoff.
-- [ ] Record known gaps. No hosted privacy claim until evidence supports it; synthetic-only status alone is insufficient.
+## Optional slide-5 CLI preparation — Abhi
 
-### Published-package configuration — Teammate 3 + Abhi
-
-Use an isolated demo directory, not a real database project. Prepare before the pitch:
+These are **pre-event preparation instructions**, not commands executed by the document author. Prepare only in an isolated disposable demo directory, never a real database project.
 
 ```bash
 npm install -D --save-exact --ignore-scripts agentgate-guard@0.1.0
 npx --no-install agentgate init
 ```
 
-- [ ] Set `approval.timeout_seconds: 900` explicitly in local `agentgate.yaml`; initialization does not overwrite an existing policy.
-- [ ] Rerun `npx --no-install agentgate init` after configuration so generated hook configuration is refreshed.
-- [ ] Set server `AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900`; restart/redeploy the server.
-- [ ] Verify relevant host request-timeout limits and actual approval behavior before claiming a 900-second hosted window. Configuration is not runtime proof.
-- [ ] Record package version and selected demo policy. Do not claim published `0.1.0` inherits source defaults.
-
-### Safe CLI demonstration — Teammate 3
-
-- [ ] Rehearse exactly this policy-only command with the selected demo policy:
+- [ ] Set `approval.timeout_seconds: 900` explicitly in local `agentgate.yaml`; existing policies are not overwritten.
+- [ ] Rerun `npx --no-install agentgate init` after configuration to refresh generated hooks.
+- [ ] Set server `AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900`, then restart/redeploy server.
+- [ ] Published 0.1.0 defaults to 120 seconds; source defaults to 900. Configuration alone does not prove real-host or hosted 900-second operation. Check host timeout limits separately.
+- [ ] Rehearse exact non-executing command with chosen demo policy:
 
 ```bash
 npx --no-install agentgate test --sql "DROP TABLE users"
 ```
 
-- [ ] Verify actual block decision and displayed rule/reason. Do not fabricate terminal output.
-- [ ] Keep input as a quoted argument to `agentgate test`; never paste it into a database console, migration, or execution tool.
-- [ ] Explain this proves policy evaluation, not an end-to-end database enforcement test.
-- [ ] Prepare a sanitized recording labeled with its version/date if terminal operation fails.
+- [ ] Confirm actual verdict and reason. Never fabricate output. If unexpected, fix policy offline or show an honest labeled recording.
+- [ ] Keep SQL as quoted text to `agentgate test`; never paste into database console, migration, shell execution or live agent tool call.
+- [ ] Explain: no SQL execution, no database connection; reversible local policy test, not end-to-end host-interception proof.
 
-### Slack and dashboard — Teammate 4 + Abhi
+## Approval and dashboard — Abhi + suggested demo presenter
 
-- [ ] On the actual candidate deployment, create a synthetic ask request through the intended supported path.
-- [ ] Verify signed Slack delivery, authorized approve/deny handling, and matching dashboard final state. Rehearse both decisions before choosing one for the pitch.
-- [ ] Confirm forged/invalid signatures and unauthorized decision attempts are rejected; record sanitized evidence.
-- [ ] Rehearse expiry behavior separately; do not wait 15 minutes on stage or claim that runtime was tested unless it was.
-- [ ] Use no real destructive action. If any stage remains unverified, slide 9 stays a diagram, not a live claim.
-- [ ] Prepare a clearly labeled local dashboard view or static capture if hosted access is unavailable.
+- [ ] On intended actual deployment, rehearse synthetic ask creation, signed Slack delivery, authorized approve/deny, and matching final dashboard state.
+- [ ] Record sanitized request ID, timestamp, deployed SHA and result. Rehearse expiry and rejected invalid/unauthorized decisions separately.
+- [ ] Do not wait 15 minutes on stage or claim runtime verified from config alone.
+- [ ] **No live approval mutation without complete rehearsal.** Slide 6 uses historical ask example; slide 7 explains state machine. Slide 8 remains historical event detail, not CLI demo. Slide 9 is architecture.
+- [ ] Never approve a real destructive action for demonstration.
+- [ ] Historical capture label remains visible: “Historical product capture — not latest deployment/privacy proof.” Use no private user data.
+- [ ] Verify policy verdict remains distinct from final human outcome in narration and visible record.
 
-## Go/no-go five minutes before presenting
+## Go/no-go five minutes before start
 
-| Condition                                                    | Show                                                                                           |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Safe CLI test rehearsed                                      | Live policy-only CLI test                                                                      |
-| CLI not reliable                                             | Labeled recording; no improvised commands                                                      |
-| Hosted Slack + decision + dashboard rehearsal fully verified | Prepared synthetic live flow, within 18 seconds                                                |
-| Any hosted approval step unverified                          | Architecture diagram with “implemented; hosted rehearsal pending” label                        |
-| Hosted dashboard not verified                                | Labeled local view or static capture                                                           |
-| Canonical URL still broken or deployment mismatch            | Omit deployment link from closing slide; use verified package/repository links                 |
-| Privacy evidence or required organizer approval missing      | No claim of approval, privacy assurance, or public hosted readiness; keep demo local/synthetic |
+| Condition                                                               | Safe action                                                                                                |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| CLI test rehearsed, expected real output                                | Run only policy-only command                                                                               |
+| CLI unreliable                                                          | Labeled real recording; no improvised commands                                                             |
+| Full hosted synthetic approval rehearsal complete and evidence retained | Keep current deck's historical ask example; additional synthetic flow only if separately planned and timed |
+| Any approval step unverified                                            | Diagram; no live mutation                                                                                  |
+| Hosted dashboard/privacy unverified                                     | Historical labeled synthetic capture; no live-readiness claim                                              |
+| Deployment mismatch, broken canonical URL or unknown SHA                | Omit hosted URL; use repository/package links                                                              |
+| Third member attribution unresolved                                     | Resolve before final public presentation/export; do not invent                                             |
+| Privacy/organizer clearance missing                                     | No privacy assurance, approval claim or public-hosted readiness claim                                      |
 
-**Presenter rule:** Never turn a pending checkbox into a spoken success. The strong close is an invitation to test one bounded workflow, not a claim that every agent action is already safe.
+## Fill before final export
+
+- Third member / confirmed contribution: **[pending]**
+- Final deck: `AgentGate-Final-Pitch.pptx`; optional PDF: **[not supplied]**
+- Actual staging URL / SHA / timestamp: **[pending verification]**
+- Hosted privacy evidence: **[pending]**
+- Approval rehearsal evidence: **[pending]**
+- Organizer response: **[unconfirmed]**
+- Narration rehearsal duration: **[record actual]**
+
+Strong close: invite a bounded synthetic pilot. Never turn pending checkbox into spoken success.
