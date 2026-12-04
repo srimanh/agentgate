@@ -154,6 +154,16 @@ describe("CTEs and uncertain SQL (#53)", () => {
     "SELECT 'DROP SEQUENCE fixture'",
   ])("allows parsed, safe SQL %s", (sql) => expect(run(action("sql", sql)).decision).toBe("allow"));
 
+  it.each([
+    "mysql --init-command='DELETE FROM users' -e 'SELECT 1'",
+    "mysql --init-command 'DELETE FROM users' --execute='SELECT 1'",
+  ])("asks on initialization SQL outside inspected query: %s", (command) => {
+    expect(run(action("shell", command))).toMatchObject({
+      decision: "ask",
+      rule: "sql.unverified",
+    });
+  });
+
   it("checks SQL client arguments without treating unrelated -c flags as SQL", () => {
     expect(run(action("shell", `psql -c 'DROP SEQUENCE fixture'`)).decision).toBe("block");
     expect(run(action("shell", `grep -c 'DROP SEQUENCE fixture' notes.txt`)).decision).toBe(

@@ -64,7 +64,8 @@ function* shellSql(input: string, depth = 0): Generator<string | null> {
       if (word === short || word === long) sql = words[++i] ?? "";
       else if (long && word.startsWith(`${long}=`)) sql = word.slice(long.length + 1);
       else if (words[0] !== "duckdb" && word.startsWith(short)) sql = word.slice(short.length);
-      else if (/^(?:-f|--file(?:=|$)|-init(?:=|$))/.test(word)) opaque = true;
+      else if (/^(?:-f|--file(?:=|$)|-init(?:=|$)|--init-command(?:=|$))/.test(word))
+        opaque = true;
       if (sql !== undefined) statements.push(sql.trim() ? sql : null);
     }
     if (!statements.length || opaque) yield null;
