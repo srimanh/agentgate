@@ -46,6 +46,28 @@ Logs: `/tmp/agentgate-candidate-clean-{install,ci,build,audit}.log`, `/tmp/agent
 
 These results supersede the earlier stale-install runtime limitation. They do not cover hosted Supabase REST/Realtime, real Slack delivery, browser/Claude host behavior, or excluded approval UI/Slack branches. No production actions performed.
 
+## Guarded approval readiness branch (local integration only)
+
+Branch `staging/guarded-approval-readiness` starts at verified candidate `7f6f282` and adds non-fast-forward merges of:
+
+- #133 exact head `9c65fe1917b1d745c8c2e060f4db9571c6513dd5` (merge `bde7fb8`), including its prerequisite Slack race/deadline fixes.
+- #134 exact head `4b573afa5b77a964dcbfdf921260ecd88591f669` (merge `7ef73cd`), including #116's authenticated route and same-origin JSON follow-up `811ef4a`.
+
+Read review conversations for #116/#133/#134 before integration. #116's requested origin/JSON guards and rejection tests are included; #133/#134 had no posted code-review blockers at inspection. This is not independent approval.
+
+Resolved #130/#134 panel/test conflicts by enabling decisions **only** alongside the guarded route, preserving #119's `connected` propagation and supplied event rows, authenticated project reads, and #130's policy-verdict labels. Added regression coverage for connection controls/supplied events and retained policy-label assertions. Removed obsolete read-only/Slack-only guidance from the interactive panel. The shared password identifies source `dashboard`, not an individual actor.
+
+Security inspection: route verifies signed session, same-origin POST (rejects absent/wrong origin and non-same-origin fetch metadata), JSON content type, UUID, bounded 4 KiB body and action before shared decision helper. Helper retains server-controlled project filtering, conditional pending updates and deadline cutoff; refreshes read persisted project-scoped state after races. Slack retains signed raw-body verification/replay window and response URL validation; durable decisions precede ACK, bounded card refresh runs through Next `after`. Forwarded host/protocol handling depends on trusted deployment proxy headers; hosted proxy/session/origin behavior still needs isolated verification. Never trust arbitrary forwarded headers on an untrusted direct deployment.
+
+Node **v22.22.2**, existing exact-lockfile dependencies only, no installs:
+
+- `npm run ci`: exit 0; formatting, lint, typecheck; **1,586 package + 339 dashboard = 1,925 tests**, 34 files.
+- `npm run build`: exit 0; package and Next **16.5.0** production build includes `/api/approvals/[id]/decide` and proxy.
+- `npm audit --omit=dev --audit-level=moderate`: exit 0, **zero vulnerabilities**.
+- `git diff --check`: exit 0.
+
+Logs: `/tmp/agentgate-guarded-{ci,build,audit}.log`. Earlier candidate PostgreSQL 14/18 ACL evidence is inherited, not rerun; this integration changes no migrations. No live database writes, hosted tests, main merge, PR creation or deployment performed. Existing pilot untouched. Remote mandatory approval/host enforcement (#74/#88) remains separate and unverified by these local dashboard/Slack tests; neither ACK nor dashboard success proves a host blocked execution. All required gates below still apply.
+
 ## Required gates
 
 Follow scratch `staging-pilot/RELEASE-PLAN.md` and its hosted privacy runbook. First provision isolated synthetic staging without production credentials/consumers. Install exact lockfile on a runner with capacity, use supported CI Node, rerun full CI/build and production dependency audit on actual candidate head. Independently review candidate and exact-head checks. Verify signed project-scoped dashboard before migration; database owner checks migration history, grants and publication. Only then apply migration in authorized isolated staging, verify both client roles denied REST and Realtime access, and signed reads/service writes continue working. Use forward migration if older migration already ran.
