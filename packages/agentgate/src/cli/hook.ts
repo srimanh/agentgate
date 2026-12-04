@@ -7,9 +7,11 @@
  */
 import type { Action, Decision, Policy, Tool } from "../types.js";
 import { decide } from "../engine/index.js";
+import { explainDecision } from "../engine/explain.js";
 import { isProductionTarget } from "../engine/targets.js";
 import { loadPolicy } from "../policy.js";
 import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
+import { formatExplanation } from "./explain.js";
 import { sendEvent } from "./report.js";
 
 /** Shape Claude Code sends to PreToolUse hooks on stdin. */
@@ -210,10 +212,39 @@ const failSafe = (why: string): Decision => ({
   risk: "medium",
 });
 
+const cleanStderrText = (s: string): string =>
+  Array.from(s)
+    .map((ch) => {
+      const code = ch.charCodeAt(0);
+      return code < 0x20 || code === 0x7f ? " " : ch;
+    })
+    .join("");
+
+/** Format a blocked hook decision for human-readable stderr (panel on TTY, plain text otherwise). */
+export function formatDenial(d: Decision, opts: { color: boolean; panel: boolean }): string {
+  const explanation = explainDecision({
+    ...d,
+    rule: cleanStderrText(d.rule),
+    reason: cleanStderrText(d.reason),
+  });
+  if (explanation.saferAlternative) {
+    explanation.saferAlternative = cleanStderrText(explanation.saferAlternative);
+  }
+  return formatExplanation(explanation, opts);
+}
+
+function writeDenialStderr(d: Decision, stderrIsTTY: boolean): void {
+  if (d.decision !== "block") return;
+  const color = stderrIsTTY && !process.env.NO_COLOR;
+  process.stderr.write(`${formatDenial(d, { color, panel: stderrIsTTY })}\n`);
+}
+
 export async function runHook(
   resolveRemoteApproval: typeof resolveApproval = resolveApproval,
   reportEvent: typeof sendEvent = sendEvent,
+  options: { stderrIsTTY?: boolean } = {},
 ): Promise<void> {
+  const stderrIsTTY = options.stderrIsTTY ?? process.stderr.isTTY === true;
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
   const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
@@ -236,10 +267,12 @@ export async function runHook(
       process.stderr.write(`[agentgate] approval resolution error (${msg}); asking locally\n`);
     }
     process.stdout.write(JSON.stringify(toHookOutput(finalDecision)));
+    writeDenialStderr(finalDecision, stderrIsTTY);
     return;
   }
 
   // Emit the decision before telemetry so stdout readers are never stalled by dashboard latency.
   process.stdout.write(JSON.stringify(toHookOutput(decision)));
+  writeDenialStderr(decision, stderrIsTTY);
   if (action) await reportEvent(action, decision).catch(() => undefined); // dashboard down must not break the agent
 }

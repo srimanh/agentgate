@@ -17,7 +17,7 @@ export const DEFAULT_POLICY: Policy = {
   version: 1,
   project: "my-project",
   production_targets: ["prod-db"],
-  approval: { timeout_seconds: 120 },
+  approval: { timeout_seconds: 900 },
   rules: {
     sql: {
       block_drop: true,

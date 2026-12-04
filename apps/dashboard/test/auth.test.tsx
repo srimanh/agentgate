@@ -30,7 +30,7 @@ import {
   SESSION_MAX_AGE_SECONDS,
   verifySession,
 } from "@/lib/auth";
-import { config as middlewareConfig, middleware } from "@/middleware";
+import { config as proxyConfig, proxy } from "@/proxy";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
 import LoginPage from "@/app/login/page";
@@ -325,15 +325,13 @@ describe("POST /api/auth/login & POST /api/auth/logout", () => {
   });
 });
 
-describe("dashboard middleware", () => {
+describe("dashboard proxy", () => {
   it("redirects unauthenticated /dashboard and nested /dashboard/* requests to /login with next", async () => {
-    const rootDash = await middleware(new NextRequest("http://localhost/dashboard"));
+    const rootDash = await proxy(new NextRequest("http://localhost/dashboard"));
     expect(rootDash.status).toBe(307);
     expect(rootDash.headers.get("location")).toBe("http://localhost/login?next=%2Fdashboard");
 
-    const nestedDash = await middleware(
-      new NextRequest("http://localhost/dashboard/events/123?demo=1"),
-    );
+    const nestedDash = await proxy(new NextRequest("http://localhost/dashboard/events/123?demo=1"));
     expect(nestedDash.status).toBe(307);
     expect(nestedDash.headers.get("location")).toBe(
       "http://localhost/login?next=%2Fdashboard%2Fevents%2F123%3Fdemo%3D1",
@@ -344,7 +342,7 @@ describe("dashboard middleware", () => {
     const req = new NextRequest("http://localhost/dashboard", {
       headers: { cookie: `${SESSION_COOKIE_NAME}=tampered.token` },
     });
-    const res = await middleware(req);
+    const res = await proxy(req);
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost/login?next=%2Fdashboard");
   });
@@ -354,13 +352,13 @@ describe("dashboard middleware", () => {
     const req = new NextRequest("http://localhost/dashboard/events/123", {
       headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
     });
-    const res = await middleware(req);
+    const res = await proxy(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("excludes /, /login, /events/*, and /api/* from middleware matcher and handling", async () => {
-    expect(middlewareConfig.matcher).toEqual(["/dashboard", "/dashboard/:path*"]);
+  it("excludes /, /login, /events/*, and /api/* from proxy matcher and handling", async () => {
+    expect(proxyConfig.matcher).toEqual(["/dashboard", "/dashboard/:path*"]);
 
     for (const publicPath of [
       "/",
@@ -371,7 +369,7 @@ describe("dashboard middleware", () => {
       "/api/approvals/00000000-0000-0000-0000-000000000000",
       "/api/slack/actions",
     ]) {
-      const res = await middleware(new NextRequest(`http://localhost${publicPath}`));
+      const res = await proxy(new NextRequest(`http://localhost${publicPath}`));
       expect(res.status).toBe(200);
       expect(res.headers.get("location")).toBeNull();
     }
