@@ -52,7 +52,7 @@ Response `200`:
 { "id": "...", "status": "pending | approved | denied | expired", "decidedBy": "priya | null", "decidedAt": "<ISO> | null" }
 ```
 
-If `pending` and older than `approval.timeout_seconds` (default 120), the API marks it `expired` and returns `expired`.
+If `pending` and older than `approval.timeout_seconds` (default 900), the API marks it `expired` and returns `expired`.
 
 ## 3. Slack message (SLK-1)
 
