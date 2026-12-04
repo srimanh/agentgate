@@ -350,7 +350,7 @@ describe("POST /api/slack/actions", () => {
         status: "pending",
       });
       expect(updateChain.gtFilters).toEqual({
-        created_at: new Date(WITHIN_WINDOW_MS - 120_000).toISOString(),
+        created_at: new Date(WITHIN_WINDOW_MS - 900_000).toISOString(),
       });
     });
 
@@ -440,7 +440,7 @@ describe("POST /api/slack/actions", () => {
     });
 
     it("13. acknowledges expired clicks with 200 and conditionally marks the approval expired", async () => {
-      const expiredNowMs = CREATED_MS + 120_000;
+      const expiredNowMs = CREATED_MS + 900_000;
       const expiredTs = String(Math.floor(expiredNowMs / 1000));
 
       state.approvalsSelect.mockReturnValueOnce(
@@ -505,8 +505,8 @@ describe("POST /api/slack/actions", () => {
     });
 
     it("13c. guards against expiry race between initial read and conditional update", async () => {
-      const beforeDeadlineMs = CREATED_MS + 119_990;
-      const atDeadlineMs = CREATED_MS + 120_000;
+      const beforeDeadlineMs = CREATED_MS + 899_990;
+      const atDeadlineMs = CREATED_MS + 900_000;
       const ts = String(Math.floor(beforeDeadlineMs / 1000));
 
       state.approvalsSelect.mockReturnValueOnce(
@@ -540,7 +540,7 @@ describe("POST /api/slack/actions", () => {
       const res = await handleSlackAction(req, { now });
       expect(res.status).toBe(200);
       expect(decisionChain.gtFilters).toEqual({
-        created_at: new Date(atDeadlineMs - 120_000).toISOString(),
+        created_at: new Date(atDeadlineMs - 900_000).toISOString(),
       });
       expect(state.approvalsUpdate).toHaveBeenNthCalledWith(2, { status: "expired" });
       expect(expireChain.eqFilters).toEqual({ id: FAKE_APPROVAL_ID, status: "pending" });
@@ -1160,7 +1160,7 @@ describe("POST /api/slack/actions", () => {
 
     it("updates Slack message with expired status when approval has expired", async () => {
       const mockFetch = vi.fn().mockResolvedValue({ ok: true });
-      const expiredMs = CREATED_MS + 120_000;
+      const expiredMs = CREATED_MS + 900_000;
       state.approvalsSelect.mockReturnValueOnce(
         mockSelectChain({
           data: {

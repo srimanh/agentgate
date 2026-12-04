@@ -51,7 +51,7 @@ export function cursorLabel(el: {
   return null;
 }
 
-/** Countdown text for the Slack approval timeout, e.g. 120 → "2:00". */
+/** Countdown text for the Slack approval timeout, e.g. 900 → "15:00". */
 export function mmss(s: number): string {
   const v = Math.max(0, Math.ceil(s));
   return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;

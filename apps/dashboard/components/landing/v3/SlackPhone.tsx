@@ -6,11 +6,11 @@ import { SLACK_RULE, VERDICT_EXAMPLES } from "@/lib/landing-rules";
 import { mmss, tilt } from "@/lib/motion";
 
 type Phase = "waiting" | "typing" | "message" | "approved" | "denied" | "timeout";
-const TIMEOUT = 120;
+const TIMEOUT = 900;
 
 /**
  * Live Slack approval mock. SSR = the full message with working buttons (no JS: static
- * card). In view: "typing…" dots, then the message, then a live 120s countdown.
+ * card). In view: "typing…" dots, then the message, then a live 15-minute countdown.
  * Approve / Deny are real buttons; Replay restarts. Phone tilts on fine-pointer move.
  */
 export function SlackPhone() {
@@ -201,7 +201,7 @@ export function SlackPhone() {
                         ? "Approved by you · agent resumed"
                         : phase === "denied"
                           ? "Denied · agent stopped"
-                          : "No answer in 120s · denied"}
+                          : "No answer in 15 min · denied"}
                     </p>
                     <button
                       type="button"

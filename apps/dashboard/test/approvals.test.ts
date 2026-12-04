@@ -145,7 +145,7 @@ describe("POST /api/approvals", () => {
       id: APPROVAL_UUID,
       eventId: EVENT_UUID,
       status: "pending",
-      expiresAt: new Date(CREATED_MS + 120 * 1000).toISOString(),
+      expiresAt: new Date(CREATED_MS + 900 * 1000).toISOString(),
     });
     expect(state.eventsInsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -300,7 +300,7 @@ describe("POST /api/approvals", () => {
       id: APPROVAL_UUID,
       eventId: EVENT_UUID,
       status: "pending",
-      expiresAt: new Date(CREATED_MS + 120 * 1000).toISOString(),
+      expiresAt: new Date(CREATED_MS + 900 * 1000).toISOString(),
     });
     expect(JSON.stringify(json)).not.toContain("channel_not_found");
     expect(notify).toHaveBeenCalledTimes(1);
@@ -323,7 +323,7 @@ describe("POST /api/approvals", () => {
       id: APPROVAL_UUID,
       eventId: EVENT_UUID,
       status: "pending",
-      expiresAt: new Date(CREATED_MS + 120 * 1000).toISOString(),
+      expiresAt: new Date(CREATED_MS + 900 * 1000).toISOString(),
     });
     expect(state.eventsInsert).toHaveBeenCalledTimes(1);
     expect(state.approvalsInsert).toHaveBeenCalledTimes(1);
@@ -366,7 +366,7 @@ describe("POST /api/approvals", () => {
       id: APPROVAL_UUID,
       eventId: EVENT_UUID,
       status: "pending",
-      expiresAt: new Date(CREATED_MS + 120 * 1000).toISOString(),
+      expiresAt: new Date(CREATED_MS + 900 * 1000).toISOString(),
     });
     const serialized = JSON.stringify(json);
     expect(serialized).not.toContain("channel_not_found");
@@ -648,15 +648,15 @@ describe("GET /api/approvals/:id", () => {
       events: { project: "acme" },
     };
 
-    // 1ms before 120s deadline -> stays pending.
+    // 1ms before 900s deadline -> stays pending.
     state.approvalsSelect.mockReturnValueOnce(mockSelectChain({ data: pendingRow, error: null }));
     const before = await handleGetApproval(getReq(), APPROVAL_UUID, {
-      now: () => CREATED_MS + 119_999,
+      now: () => CREATED_MS + 899_999,
     });
     expect((await before.json()).status).toBe("pending");
     expect(state.approvalsUpdate).not.toHaveBeenCalled();
 
-    // Exactly at 120s deadline -> conditional update to expired.
+    // Exactly at 900s deadline -> conditional update to expired.
     state.approvalsSelect.mockReturnValueOnce(mockSelectChain({ data: pendingRow, error: null }));
     const atChain = mockUpdateChain({
       data: { id: APPROVAL_UUID, status: "expired", decided_by: null, decided_at: null },
@@ -664,7 +664,7 @@ describe("GET /api/approvals/:id", () => {
     });
     state.approvalsUpdate.mockReturnValueOnce(atChain);
     const atDeadline = await handleGetApproval(getReq(), APPROVAL_UUID, {
-      now: () => CREATED_MS + 120_000,
+      now: () => CREATED_MS + 900_000,
     });
     expect((await atDeadline.json()).status).toBe("expired");
     expect(state.approvalsUpdate).toHaveBeenCalledWith({ status: "expired" });
@@ -715,7 +715,7 @@ describe("GET /api/approvals/:id", () => {
     state.approvalsUpdate.mockReturnValueOnce(mockUpdateChain({ data: null, error: null }));
 
     const res = await handleGetApproval(getReq(), APPROVAL_UUID, {
-      now: () => CREATED_MS + 125_000,
+      now: () => CREATED_MS + 905_000,
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -756,7 +756,7 @@ describe("GET /api/approvals/:id", () => {
     state.approvalsUpdate.mockReturnValueOnce(mockUpdateChain({ data: null, error: null }));
 
     const res = await handleGetApproval(getReq(), APPROVAL_UUID, {
-      now: () => CREATED_MS + 125_000,
+      now: () => CREATED_MS + 905_000,
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -856,7 +856,7 @@ describe("decideApproval (shared decision logic)", () => {
     });
     expect(updateChain.filters).toEqual({ id: APPROVAL_UUID, status: "pending" });
     expect(updateChain.gtFilters).toEqual({
-      created_at: new Date(nowMs - 120_000).toISOString(),
+      created_at: new Date(nowMs - 900_000).toISOString(),
     });
   });
 

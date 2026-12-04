@@ -11,7 +11,7 @@ import { sendApproval } from "@/lib/slack";
 import { serverDb } from "@/lib/supabase";
 
 export const MAX_BODY_BYTES = 16 * 1024;
-export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 120;
+export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 900;
 export const MAX_APPROVAL_TIMEOUT_SECONDS = 86400;
 export const NO_STORE_HEADERS = { "cache-control": "no-store" } as const;
 
@@ -77,7 +77,7 @@ export function isValidUuid(id: string): boolean {
 
 /**
  * Parse AGENTGATE_APPROVAL_TIMEOUT_SECONDS strictly (positive bounded integer,
- * default 120s). Invalid configured values fail closed instead of falling back.
+ * default 900s). Invalid configured values fail closed instead of falling back.
  */
 export function getApprovalTimeoutSeconds(): number {
   const raw = process.env.AGENTGATE_APPROVAL_TIMEOUT_SECONDS;

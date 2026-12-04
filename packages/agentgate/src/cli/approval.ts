@@ -11,7 +11,7 @@ import type { Action, Decision } from "../types.js";
 
 export const POLL_INTERVAL_MS = 1000;
 export const APPROVAL_REQUEST_TIMEOUT_MS = 5000;
-export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 120;
+export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 900;
 
 const MAX_INPUT = 4000;
 const MAX_BODY_BYTES = 16 * 1024;

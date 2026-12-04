@@ -178,7 +178,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
   it("exposes documented defaults and validates API URLs strictly", () => {
     expect(POLL_INTERVAL_MS).toBe(1000);
     expect(APPROVAL_REQUEST_TIMEOUT_MS).toBe(5000);
-    expect(DEFAULT_APPROVAL_TIMEOUT_SECONDS).toBe(120);
+    expect(DEFAULT_APPROVAL_TIMEOUT_SECONDS).toBe(900);
 
     vi.stubEnv("AGENTGATE_API_URL", "");
     expect(validateApiConfig()).toEqual({ configured: false });
@@ -365,7 +365,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(expired.rule).toBe("approval.expired");
   });
 
-  it("polls with fake timers until default 120s local deadline and returns deny", async () => {
+  it("polls with fake timers until default 900s local deadline and returns deny", async () => {
     vi.useFakeTimers();
     let mono = 0;
     const origPerfNow = performance.now.bind(performance);
@@ -380,7 +380,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
           id: APPROVAL_ID,
           eventId: EVENT_ID,
           status: "pending",
-          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          expiresAt: new Date(Date.now() + 1_200_000).toISOString(),
         });
       }
       getCount++;
@@ -393,7 +393,6 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     }) as unknown as typeof fetch;
 
     const promise = resolveApproval(askAction, askDecision, {
-      policyTimeoutSeconds: 120,
       fetchFn,
       sleep: async (ms) => {
         await new Promise<void>((r) => setTimeout(r, ms));
@@ -401,12 +400,12 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       },
     });
 
-    await vi.advanceTimersByTimeAsync(125_000);
+    await vi.advanceTimersByTimeAsync(905_000);
     const result = await promise;
     expect(result.decision).toBe("block");
     expect(result.rule).toBe("approval.expired");
     expect(postCount).toBe(1);
-    expect(getCount).toBe(119);
+    expect(getCount).toBe(899);
     vi.spyOn(performance, "now").mockImplementation(origPerfNow);
   });
 
@@ -857,7 +856,7 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
           tool_input: { sql: "DELETE FROM users WHERE id = 1" },
         }),
       );
-      expect(evalRes.approvalTimeoutSeconds).toBe(120);
+      expect(evalRes.approvalTimeoutSeconds).toBe(900);
     } finally {
       process.chdir(origCwd);
       outSpy.mockRestore();
