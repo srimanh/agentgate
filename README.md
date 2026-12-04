@@ -6,6 +6,7 @@
 Every action is checked _before_ it runs: **allow**, **ask a human**, or **block**.
 
 [![CI](https://github.com/srimanh/agentgate/actions/workflows/ci.yml/badge.svg)](https://github.com/srimanh/agentgate/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/agentgate-guard)](https://www.npmjs.com/package/agentgate-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 
@@ -26,9 +27,18 @@ AI coding agents (Claude Code, Cursor, Replit) now run real commands against rea
 
 Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tools log damage after it happens. **AgentGate stops it before.**
 
-## Approval timeout defaults
+## Published npm version
 
-This source tree configures new policies and the server for **900 seconds (15 minutes)**. Published npm `agentgate-guard@0.1.0` still defaults to **120 seconds**. After the pinned install, existing installs need explicit `approval.timeout_seconds: 900`, a rerun of `npx --no-install agentgate init`, and server `AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900` followed by a server restart/redeploy. Existing policies are not overwritten. See [migration and host-timeout limits](packages/agentgate/README.md#remote-human-approval-polling-cli-ask). Configuration is not proof of hosted or real-host 900-second operation; no package publication or deployment is included.
+**Latest published version: [`agentgate-guard@0.1.0`](https://www.npmjs.com/package/agentgate-guard/v/0.1.0).** Install the package named `agentgate-guard`; its executable is named `agentgate`.
+
+GitHub `main`, the dashboard deployment and npm releases are separate. New fixes merged into `main` do **not** automatically update npm `0.1.0`. A new tested package version must be published to distribute those fixes.
+
+- **Live website:** https://agentgate-kku3.vercel.app
+- **Team setup and technical guide:** [preparation.md](preparation.md)
+
+### Approval timeout defaults
+
+Current source defaults new policies and the server to **900 seconds (15 minutes)**. Published npm `agentgate-guard@0.1.0` still defaults to **120 seconds**. After the pinned install below, set `approval.timeout_seconds: 900` in your repository policy, rerun `npx --no-install agentgate init`, and separately set server `AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900` followed by a restart/redeploy. Existing policies are not overwritten. See [migration and host-timeout limits](packages/agentgate/README.md#remote-human-approval-polling-cli-ask). These settings alone do not prove that every real agent host sustains a 900-second wait.
 
 ## How it works
 
@@ -48,12 +58,12 @@ This source tree configures new policies and the server for **900 seconds (15 mi
 
 ```bash
 npm install -D --save-exact --ignore-scripts agentgate-guard@0.1.0
-npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
-npx agentgate test --sql "DROP TABLE users"
+npx --no-install agentgate init   # writes agentgate.yaml + .claude/settings.json hook
+npx --no-install agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed
 ```
 
-Commit `agentgate.yaml` and `.claude/settings.json`. Everyone who pulls the repo is protected.
+Commit `agentgate.yaml`, `.claude/settings.json`, your package manifest and lockfile. Each developer must install dependencies, configure the host environment and verify the hook actually runs. Pulling the repository alone does not activate protection.
 
 ### Verify the hook locally (no Claude Code account required)
 
@@ -126,13 +136,16 @@ npm run dev -w dashboard         # http://localhost:3000
 
 Copy `.env.example` to `apps/dashboard/.env.local` for the dashboard. Never commit real keys. See [docs/engineering/supabase-setup.md](docs/engineering/supabase-setup.md) for Supabase setup.
 
-## Roadmap
+## Current status and roadmap
 
-- [x] Rules engine, policy validation, Claude Code hook
-- [ ] Slack approvals and live dashboard
-- [ ] MCP proxy for database tools
-- [ ] Prompt-injection detection on untrusted content
-- [ ] Cursor and Codex support
+- [x] Rules engine, policy validation and Claude Code hook
+- [x] Authenticated live dashboard and dashboard approval decisions
+- [x] Slack integration code; workspace setup required (Slack is not configured on the judge deployment)
+- [ ] Publish a new npm version containing the later `main` fixes
+- [ ] Finish persistent loop-counter and prompt-injection hook integration
+- [ ] Verify real-host timeout and live Slack approval paths end to end
+- [ ] Organization membership, individual reviewer roles and scoped project keys
+- [ ] Expand verified host and MCP proxy coverage, including Cursor and Codex
 
 ## Documentation
 
