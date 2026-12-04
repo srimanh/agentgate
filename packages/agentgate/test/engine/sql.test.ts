@@ -108,6 +108,71 @@ describe("SQL rules", () => {
     ));
 });
 
+describe("CTEs and uncertain SQL (#53)", () => {
+  it.each([
+    ["WITH gone AS (DELETE FROM fixture) SELECT 1", "sql.no-delete-without-where"],
+    [
+      "WITH gone AS (DELETE FROM fixture RETURNING id) SELECT id FROM gone",
+      "sql.no-delete-without-where",
+    ],
+    [
+      "WITH patched AS (UPDATE fixture SET active = false RETURNING id) SELECT id FROM patched",
+      "sql.no-update-without-where",
+    ],
+    [
+      "WITH gone AS (DELETE FROM fixture RETURNING id) SELECT * FROM gone WHERE id = 1",
+      "sql.no-delete-without-where",
+    ],
+    ["DELETE FROM fixture USING aux", "sql.no-delete-without-where"],
+    [
+      "DELETE FROM fixture USING (SELECT id FROM aux WHERE id = 1) filtered",
+      "sql.no-delete-without-where",
+    ],
+    ["DROP SEQUENCE fixture", "sql.no-drop"],
+    ["DROP FUNCTION fixture()", "sql.no-drop"],
+    ["DROP MATERIALIZED VIEW fixture", "sql.no-drop"],
+    ["DROP OWNED BY fixture", "sql.no-drop"],
+  ])("blocks %s", (sql, rule) => {
+    expect(run(action("sql", sql))).toMatchObject({ decision: "block", rule });
+  });
+
+  it.each([
+    "VACUUM (ANALYZE) fixture",
+    "DELETE FROM fixture USING aux WHERE fixture.id = aux.id",
+    "VACUUM (ANALYZE) fixture; DROP INDEX CONCURRENTLY fixture_idx",
+    "DO $$BEGIN RAISE NOTICE 'DROP TABLE fixture'; END$$",
+  ])("asks when it cannot verify %s", (sql) => {
+    expect(run(action("sql", sql, "staging-db"))).toMatchObject({
+      decision: "ask",
+      rule: "sql.unparsed",
+    });
+  });
+
+  it.each([
+    "WITH picked AS (SELECT 1 AS id) SELECT id FROM picked",
+    "WITH patched AS (UPDATE fixture SET active = false WHERE id = 1 RETURNING id) SELECT id FROM patched",
+    "SELECT 'DROP SEQUENCE fixture'",
+  ])("allows parsed, safe SQL %s", (sql) => expect(run(action("sql", sql)).decision).toBe("allow"));
+
+  it.each([
+    "mysql --init-command='DELETE FROM users' -e 'SELECT 1'",
+    "mysql --init-command 'DELETE FROM users' --execute='SELECT 1'",
+  ])("asks on initialization SQL outside inspected query: %s", (command) => {
+    expect(run(action("shell", command))).toMatchObject({
+      decision: "ask",
+      rule: "sql.unverified",
+    });
+  });
+
+  it("checks SQL client arguments without treating unrelated -c flags as SQL", () => {
+    expect(run(action("shell", `psql -c 'DROP SEQUENCE fixture'`)).decision).toBe("block");
+    expect(run(action("shell", `grep -c 'DROP SEQUENCE fixture' notes.txt`)).decision).toBe(
+      "allow",
+    );
+    expect(run(action("shell", `bash -c 'echo ok'`)).decision).toBe("allow");
+  });
+});
+
 describe("isRealFilter", () => {
   const where = (cond: string) => parseWhere(`DELETE FROM t WHERE ${cond}`);
   it.each([
