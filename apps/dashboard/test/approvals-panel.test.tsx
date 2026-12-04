@@ -7,17 +7,21 @@ const liveState = vi.hoisted(() => ({
   events: [] as FeedEvent[],
   status: "live" as "loading" | "live" | "offline" | "error" | "disconnected",
   error: null as string | null,
+  approvalConnections: [] as (boolean | undefined)[],
+  eventConnections: [] as (boolean | undefined)[],
 }));
 
 vi.mock("@/lib/use-live", () => ({
-  useApprovals: () => ({
+  useApprovals: (connected?: boolean) => ({
+    connection: liveState.approvalConnections.push(connected),
     rows: liveState.approvals,
     status: liveState.status,
     error: liveState.error,
     loaded: true,
     lastEventAt: null,
   }),
-  useEvents: () => ({
+  useEvents: (connected?: boolean) => ({
+    connection: liveState.eventConnections.push(connected),
     rows: liveState.events,
     status: liveState.status,
     error: null,
@@ -29,9 +33,10 @@ vi.mock("@/lib/use-live", () => ({
 
 import {
   ApprovalsPanel,
-  DISABLED_DECISION_TOOLTIP,
+  ApprovalsPanelView,
   formatWaitingTime,
   selectPendingApprovals,
+  submitApprovalDecision,
 } from "@/components/dashboard/ApprovalsPanel";
 import { LiveDashboard } from "@/components/dashboard/LiveDashboard";
 
@@ -177,7 +182,7 @@ describe("ApprovalsPanel", () => {
     expect(renderToStaticMarkup(<ApprovalsPanel />)).toContain("waiting 43s");
   });
 
-  it("keeps Approve and Deny disabled and directs reviewers to Slack", async () => {
+  it("renders enabled Approve and Deny buttons without stale Read-only or Sign-in coming soon text", () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_MS + 10_000);
 
@@ -190,17 +195,128 @@ describe("ApprovalsPanel", () => {
     expect(buttons[0]).toContain("Approve");
     expect(buttons[1]).toContain("Deny");
     for (const btn of buttons) {
-      expect(btn).toContain("disabled");
-      expect(btn).toContain(`title="${DISABLED_DECISION_TOOLTIP}"`);
+      expect(btn).not.toMatch(/\sdisabled(?:=|>|\s)/);
+      expect(btn).toContain('aria-busy="false"');
     }
+    expect(html).not.toContain("Read-only");
+    expect(html).not.toContain("Sign-in coming soon");
+  });
 
-    // Verify component schedules a 1s interval and never calls a decision endpoint.
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync("components/dashboard/ApprovalsPanel.tsx", "utf8");
-    expect(src).toContain("setInterval");
-    expect(src).toContain("1000");
-    expect(src).not.toContain("/decide");
-    expect(src).not.toContain("fetch(");
+  it("disables both buttons while a decision request is in progress and displays request errors", () => {
+    const approval = makeApproval("a1", "e1", "pending", 0);
+    const eventById = new Map([["e1", makeEvent("e1")]]);
+
+    const html = renderToStaticMarkup(
+      <ApprovalsPanelView
+        pending={[approval]}
+        eventById={eventById}
+        nowMs={BASE_MS + 15_000}
+        pendingIds={{ a1: true }}
+        error="Approval already decided"
+        onDecide={() => {}}
+      />,
+    );
+
+    const buttons = html.match(/<button\b[^>]*>.*?<\/button>/g) ?? [];
+    expect(buttons).toHaveLength(2);
+    for (const btn of buttons) {
+      expect(btn).toMatch(/\sdisabled=""/);
+      expect(btn).toContain('aria-busy="true"');
+    }
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Approval already decided");
+  });
+
+  it("submits approve and deny POST requests and surfaces useful errors on failure", async () => {
+    const approveFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    });
+    const approveRes = await submitApprovalDecision(
+      "a-123",
+      "approve",
+      approveFetch as unknown as typeof fetch,
+    );
+    expect(approveRes).toEqual({ ok: true });
+    expect(approveFetch).toHaveBeenCalledWith("/api/approvals/a-123/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "approve" }),
+      signal: expect.any(AbortSignal),
+    });
+
+    const denyFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: "Approval has expired" }),
+    });
+    const denyRes = await submitApprovalDecision(
+      "a-123",
+      "deny",
+      denyFetch as unknown as typeof fetch,
+    );
+    expect(denyRes).toEqual({ ok: false, error: "Approval has expired" });
+
+    const unauthFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: "Unauthorized" }),
+    });
+    expect(
+      await submitApprovalDecision("a-123", "approve", unauthFetch as unknown as typeof fetch),
+    ).toEqual({ ok: false, error: "Session expired. Please sign in again." });
+
+    const networkFetch = vi.fn().mockRejectedValue(new Error("connection reset"));
+    expect(
+      await submitApprovalDecision("a-123", "deny", networkFetch as unknown as typeof fetch),
+    ).toEqual({ ok: false, error: "Network error while trying to deny approval." });
+  });
+
+  it("rejects redirected, malformed and negative success responses", async () => {
+    for (const response of [
+      { ok: true, redirected: true, json: async () => ({ ok: true }) },
+      { ok: true, json: async () => ({ ok: false }) },
+      {
+        ok: true,
+        json: async () => {
+          throw new Error("HTML login page");
+        },
+      },
+    ]) {
+      const fetchFn = vi.fn().mockResolvedValue(response);
+      expect(await submitApprovalDecision("a1", "approve", fetchFn)).toEqual({
+        ok: false,
+        error: "Unexpected decision response. Refresh before trying again.",
+      });
+    }
+  });
+
+  it("bounds decision requests to ten seconds", async () => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const fetchFn = vi.fn().mockRejectedValue(new DOMException("Timed out", "TimeoutError"));
+    expect(await submitApprovalDecision("a1", "approve", fetchFn)).toEqual({
+      ok: false,
+      error: "Network error while trying to approve approval.",
+    });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(fetchFn.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("preserves authenticated read connection controls and supplied events", () => {
+    liveState.approvalConnections = [];
+    liveState.eventConnections = [];
+    liveState.approvals = [makeApproval("a1", "e1", "pending", 0)];
+    const html = renderToStaticMarkup(
+      <ApprovalsPanel
+        connected={false}
+        events={[makeEvent("e1", { project: "supplied-project" })]}
+      />,
+    );
+    expect(liveState.approvalConnections).toEqual([false]);
+    expect(liveState.eventConnections).toEqual([false]);
+    expect(html).toContain("supplied-project");
   });
 
   it('renders inside LiveDashboard data-slot="approvals-panel"', () => {
@@ -216,12 +332,13 @@ describe("ApprovalsPanel", () => {
       html.indexOf('<section aria-labelledby="feed"'),
     );
     expect(slotSection).toContain("Pending approvals");
-    expect(slotSection).toContain("Read-only · Review in Slack");
-    expect(slotSection).not.toContain("Sign-in coming soon");
+    expect(slotSection).not.toContain("Read-only · Review in Slack");
     expect(html).toContain("Policy verdicts · Last 24 hours");
     expect(html).toContain(">Policy verdict</th>");
     expect(html).toContain(
       "Policy verdict is the initial decision. Open an ASK event to see its approval outcome.",
     );
+    expect(slotSection).not.toContain("Sign-in coming soon");
+    expect(slotSection).not.toContain("Read-only");
   });
 });
