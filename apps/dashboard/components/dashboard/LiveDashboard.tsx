@@ -78,7 +78,7 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
 
       <section aria-labelledby="stats" className="flex flex-col gap-4">
         <SectionLabel index="01">
-          <span id="stats">Last 24 hours</span>
+          <span id="stats">Policy verdicts · Last 24 hours</span>
         </SectionLabel>
         <StatsPanel stats={stats} />
       </section>
@@ -92,6 +92,9 @@ export function LiveDashboard({ demo = false }: { demo?: boolean }) {
         <SectionLabel index="02">
           <span id="feed">Feed</span>
         </SectionLabel>
+        <p className="text-sm text-muted">
+          Policy verdict is the initial decision. Open an ASK event to see its approval outcome.
+        </p>
         <FeedFilters value={filter} onChange={setFilter} />
         {!loaded && live.status !== "offline" ? (
           <FeedSkeleton />

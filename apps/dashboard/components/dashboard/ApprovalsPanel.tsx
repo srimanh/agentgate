@@ -5,7 +5,7 @@ import { truncate, type FeedApproval, type FeedEvent } from "@/lib/feed";
 import { useApprovals, useEvents } from "@/lib/use-live";
 
 export const APPROVAL_COMMAND_MAX_CHARS = 80;
-export const DISABLED_DECISION_TOOLTIP = "Sign-in coming soon";
+export const DISABLED_DECISION_TOOLTIP = "Respond to approval requests in Slack";
 
 /** Filter to pending approvals and sort oldest first using `created_at`. */
 export function selectPendingApprovals(approvals: FeedApproval[]): FeedApproval[] {
@@ -34,7 +34,7 @@ export function formatWaitingTime(createdAtIso: string, nowMs: number): string {
 
 /**
  * DSH-4: read-only pending approvals panel backed by existing Realtime hooks.
- * Decision buttons stay disabled until DSH-7 authentication is merged.
+ * This dashboard shows status; reviewers respond in Slack.
  */
 export function ApprovalsPanel() {
   const approvalsState = useApprovals();
@@ -63,14 +63,14 @@ export function ApprovalsPanel() {
 
   return (
     <section aria-labelledby="pending-approvals" className="border border-line bg-surface">
-      <div className="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-3">
         <div className="flex items-center gap-3">
           <h2 id="pending-approvals" className="ag-label text-text">
             Pending approvals
           </h2>
           <Badge verdict={pending.length > 0 ? "ask" : "neutral"}>{pending.length}</Badge>
         </div>
-        <span className="ag-label">Read-only · {DISABLED_DECISION_TOOLTIP}</span>
+        <span className="ag-label">Read-only · Review in Slack</span>
       </div>
 
       {approvalsState.status === "error" && approvalsState.error && (
