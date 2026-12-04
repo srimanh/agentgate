@@ -55,7 +55,7 @@ function makeTempRepo(timeoutSeconds?: number): string {
   } else {
     const { readFileSync } = require("node:fs") as typeof import("node:fs");
     const yaml = readFileSync(templatePath, "utf8").replace(
-      "timeout_seconds: 120",
+      /timeout_seconds: \d+/,
       `timeout_seconds: ${timeoutSeconds}`,
     );
     writeFileSync(join(dir, "agentgate.yaml"), yaml);
