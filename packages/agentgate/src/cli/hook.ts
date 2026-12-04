@@ -13,6 +13,7 @@ import { loadPolicy } from "../policy.js";
 import { hasApprovalApiUrl, resolveApproval } from "./approval.js";
 import { formatExplanation } from "./explain.js";
 import { sendEvent } from "./report.js";
+import { hasReviewableInput, safeTargetLabel } from "./audit.js";
 
 /** Shape Claude Code sends to PreToolUse hooks on stdin. */
 export interface HookInput {
@@ -94,8 +95,8 @@ export function resolve(h: HookInput, targets: string[] = [], user = currentUser
   else if (name === "Write" || name === "Edit") [tool, input] = ["file", str(ti.file_path)];
   if (!tool) return { action: null, server: mcp?.server };
   // ENG-5: the MCP server name is the target; production is decided by the policy, not the name.
-  const target =
-    mcp?.server ?? (str(ti.target) || (tool === "shell" ? shellTarget(input, targets) : undefined));
+  const inferredTarget = tool === "shell" ? shellTarget(input, targets) : undefined;
+  const target = mcp?.server ?? inferredTarget ?? (str(ti.target) || undefined);
   return {
     action: { tool, input, target, sessionId: h.session_id ?? "unknown", user },
     server: mcp?.server,
@@ -145,7 +146,13 @@ export function toHookOutput(d: Decision) {
 export function evaluateHook(
   raw: string,
   load = loadPolicy,
-): { action: Action | null; decision: Decision | null; approvalTimeoutSeconds?: number } {
+): {
+  action: Action | null;
+  decision: Decision | null;
+  approvalTimeoutSeconds?: number;
+  verifiedTarget?: string;
+  remoteSchema?: boolean;
+} {
   let input: HookInput;
   try {
     input = JSON.parse(raw || "{}") as HookInput;
@@ -162,12 +169,42 @@ export function evaluateHook(
     action = r.action;
     if (!action) return { action: null, decision: unknownProdTool(r.server ?? "", policy) };
     const approvalTimeoutSeconds = policy.approval.timeout_seconds;
+    // Only a registered MCP server identity matched to configuration qualifies.
+    // Shell heuristics and tool_input.target are hints, not verified destinations.
+    const verifiedTarget = safeTargetLabel(
+      r.server
+        ? policy.production_targets.find(
+            (target) => target.toLowerCase() === r.server?.toLowerCase(),
+          )
+        : undefined,
+    );
+    const tool = parseMcpName(name, policy.production_targets)?.tool;
+    const ti = input.tool_input;
+    // Only the single-string query contract is eligible for remote approval.
+    // Extra arguments may change the destination or execution mode.
+    const remoteSchema =
+      tool === "query" &&
+      ti !== undefined &&
+      Object.keys(ti).length === 1 &&
+      typeof ti.sql === "string";
     if (action.tool === "sql") {
-      return { action, decision: decideSql(action, input, policy), approvalTimeoutSeconds };
+      return {
+        action,
+        decision: decideSql(action, input, policy),
+        approvalTimeoutSeconds,
+        verifiedTarget,
+        remoteSchema,
+      };
     }
-    return { action, decision: decide(action, policy), approvalTimeoutSeconds };
-  } catch (e) {
-    return { action, decision: failSafe((e as Error).message) };
+    return {
+      action,
+      decision: decide(action, policy),
+      approvalTimeoutSeconds,
+      verifiedTarget,
+      remoteSchema,
+    };
+  } catch {
+    return { action, decision: failSafe("policy or action evaluation failed") };
   }
 }
 
@@ -254,13 +291,34 @@ export async function runHook(
   const stderrIsTTY = options.stderrIsTTY ?? process.stderr.isTTY === true;
   let raw = "";
   for await (const chunk of process.stdin) raw += String(chunk);
-  const { action, decision, approvalTimeoutSeconds } = evaluateHook(raw);
-  if (!decision) return; // not a guarded tool: no output, Claude Code continues
+  const {
+    action,
+    decision: evaluated,
+    approvalTimeoutSeconds,
+    verifiedTarget,
+    remoteSchema,
+  } = evaluateHook(raw);
+  if (!evaluated) return;
+  // Only known SQL approval cases have both a destination and a reviewable action.
+  // An opaque shell/SQL decision or session-risk signal stays with the local human.
+  const remoteRule = evaluated.rule === "prod.approval" || evaluated.rule === "sql.drop-index-prod";
+  const targetNeedsLocalReview = remoteRule && !verifiedTarget;
+  const unreviewable = remoteRule && action && (!remoteSchema || !hasReviewableInput(action));
+  const reviewReason = targetNeedsLocalReview
+    ? "Destination is not verified. Review this action locally before allowing it."
+    : unreviewable
+      ? "The full action cannot be shown to a remote reviewer. Review it locally before allowing it."
+      : undefined;
+  const decision =
+    evaluated.decision === "ask" && reviewReason
+      ? { ...evaluated, reason: reviewReason }
+      : evaluated;
 
   if (
     action?.tool === "sql" &&
     decision.decision === "ask" &&
     REMOTE_SQL_ASK_RULES.has(decision.rule) &&
+    !reviewReason &&
     hasApprovalApiUrl()
   ) {
     // POST /api/approvals already stores the audit event; skip sendEvent to prevent duplicates.
@@ -268,10 +326,10 @@ export async function runHook(
     try {
       finalDecision = await resolveRemoteApproval(action, decision, {
         policyTimeoutSeconds: approvalTimeoutSeconds,
+        verifiedTarget,
       });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "unexpected error";
-      process.stderr.write(`[agentgate] approval resolution error (${msg}); asking locally\n`);
+    } catch {
+      process.stderr.write("[agentgate] approval resolution error; asking locally\n");
     }
     process.stdout.write(JSON.stringify(toHookOutput(finalDecision)));
     writeDenialStderr(finalDecision, stderrIsTTY);
@@ -281,5 +339,5 @@ export async function runHook(
   // Emit the decision before telemetry so stdout readers are never stalled by dashboard latency.
   process.stdout.write(JSON.stringify(toHookOutput(decision)));
   writeDenialStderr(decision, stderrIsTTY);
-  if (action) await reportEvent(action, decision).catch(() => undefined); // dashboard down must not break the agent
+  if (action) await reportEvent(action, decision, verifiedTarget).catch(() => undefined); // dashboard down must not break the agent
 }

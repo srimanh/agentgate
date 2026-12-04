@@ -86,7 +86,10 @@ const safeDecode = (s: string): string => {
   try {
     return decodeURIComponent(s);
   } catch {
-    return s;
+    // Even malformed escapes elsewhere must not hide ASCII credential prefixes.
+    return s.replace(/%([0-7][\da-f])/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
   }
 };
 
@@ -108,8 +111,7 @@ function decodeFully(s: string): string | undefined {
 }
 
 /** Param names that say "this value is a credential". */
-const CRED_PARAM =
-  /(?:key|secret|token|passw(?:or)?d|pwd|auth|credential|signature|sig)[\w-]*=([^&#]+)/i;
+const CRED_PARAM = /(?:key|secret|token|passw(?:or)?d|pwd|auth|credential|signature|sig)[\w-]*$/i;
 
 /**
  * Query/fragment values and host labels: here a long random value is very likely a
@@ -126,18 +128,29 @@ function entropyCandidates(host: string, rest: string): string[] {
 
 /** True when a URL's host, path, query or fragment holds something that looks like a key. */
 export function urlHasCredential(url: string): boolean {
-  const decoded = decodeFully(url);
-  if (decoded === undefined) return true;
-  const m = decoded.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#]*)(.*)$/is);
-  const host = m ? m[1] : "";
-  const rest = m ? m[2] : decoded;
+  const parts = url.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/is);
+  const [, authority = "", path = "", query = "", fragment = ""] = parts ?? [];
+  if (authority.includes("@")) return true;
+  const decoded = (parts ? [authority, path, query, fragment] : ["", url]).map(decodeFully);
+  if (decoded.some((part) => part === undefined)) return true;
+  const host = decoded[0] ?? "";
+  if (host.includes("@")) return true;
+  const rest = decoded.slice(1).join("");
   if (CREDENTIAL_PATTERNS.some((p) => p.test(host + " " + rest))) return true;
-  const named = rest.match(CRED_PARAM);
-  if (named && /^[A-Za-z0-9/+=_-]{20,}$/.test(named[1])) return true;
+  // Split on actual URL boundaries before decoding individual parameter names.
+  // A short or punctuation-heavy credential is still a credential.
+  for (const params of [query, fragment]) {
+    for (const pair of params.slice(1).split(/[?&#;]/)) {
+      const equal = pair.indexOf("=");
+      if (equal < 0 || equal === pair.length - 1) continue;
+      const name = decodeFully(pair.slice(0, equal));
+      if (name === undefined || CRED_PARAM.test(name)) return true;
+    }
+  }
   return entropyCandidates(host, rest).some(isHighEntropyToken);
 }
 
-const URL_SRC = /\b(?:https?|ftp|wss?):\/\/[^\s"'<>`]+/.source;
+const URL_SRC = /\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>`]+/.source;
 const urls = (cmd: string): string[] =>
   [...cmd.matchAll(new RegExp(URL_SRC, "gi"))].map((m) => m[0]);
 
@@ -292,6 +305,7 @@ function hasSender(cmd: string, depth = 0): boolean {
   for (const c of parseCommands(cmd)) {
     const w = c.words;
     if (SENDERS.has(w[0]) || isNetworkOneLiner(w)) return true;
+    if (w[0] === "gh" && w[1] === "api") return true;
     if (w[0] === "openssl" && w.includes("s_client")) return true;
     const inner = inlineScript(w);
     if (inner !== undefined && hasSender(inner, depth + 1)) return true;
@@ -358,11 +372,131 @@ const block = (rule: string, reason: string): Decision => ({
   risk: "high",
 });
 
+const PROVIDER_ENV: Record<string, string> = {
+  OPENAI_API_KEY: "api.openai.com",
+  ANTHROPIC_API_KEY: "api.anthropic.com",
+  GEMINI_API_KEY: "generativelanguage.googleapis.com",
+  GOOGLE_API_KEY: "generativelanguage.googleapis.com",
+  GITHUB_TOKEN: "api.github.com",
+  GH_TOKEN: "api.github.com",
+};
+const PROVIDER_TOKEN =
+  /\$\{?(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GITHUB_TOKEN|GH_TOKEN)(?!\w)\}?|(?<![\w-])sk-(?:ant-)?[\w-]{16,}|(?<!\w)AIza[\w-]{30,}|(?<!\w)(?:gh[pousr]_|github_pat_)[\w]{20,}/g;
+
+/** Telemetry must not copy recognized inline credentials into audit or Slack payloads. */
+export function redactProviderCredentials(text: string): string {
+  // Omit the whole input when a URL contains credentials: percent decoding and
+  // shell dequoting do not preserve a safe mapping back to the original span.
+  if (hasCredentialUrl(text)) return "[REDACTED: credential-bearing URL]";
+  const parsed = parsedProviderTokens(text);
+  if (!parsed) return "[REDACTED: unclassified input]";
+  const redacted = CREDENTIAL_PATTERNS.reduce(
+    (result, pattern) => result.replace(new RegExp(pattern.source, "g"), "[REDACTED]"),
+    text.replace(PROVIDER_TOKEN, (token) => (token.startsWith("$") ? token : "[REDACTED]")),
+  );
+  // Check the sanitized text again, rather than assuming a raw occurrence of
+  // a token proves that every dequoted occurrence was covered.
+  const remaining = redacted === text ? parsed : parsedProviderTokens(redacted);
+  if (!remaining || remaining.some((token) => !token.startsWith("$"))) {
+    return "[REDACTED: credential in parsed input]";
+  }
+  return redacted;
+}
+
+function providerHost(token: string): string | undefined {
+  if (token.startsWith("$")) return PROVIDER_ENV[token.replace(/[${}]/g, "")];
+  if (token.startsWith("sk-ant-")) return "api.anthropic.com";
+  if (/^sk-(?:proj|svcacct)-/.test(token)) return "api.openai.com";
+  if (token.startsWith("sk-")) return undefined;
+  if (token.startsWith("AIza")) return "generativelanguage.googleapis.com";
+  return "api.github.com";
+}
+
+/** Narrow exception: one literal HTTPS URL and one matching credential header. */
+function directProviderRequest(cmd: string, tokens: string[], policy: Policy): boolean {
+  if (tokens.length !== 1 || /[\r\n`]|\$\(/.test(cmd)) return false;
+  // Never exempt requests that also access files, dump the environment, or use another secret.
+  if (
+    PROC_ENVIRON.test(cmd) ||
+    segmentReadsSecret(cmd, [...policy.rules.secrets.sensitive_files, ...BUILTIN_SENSITIVE])
+  )
+    return false;
+  const words = parse(cmd, (name) => `\${${name}}`);
+  if (
+    !words.every((w): w is string => typeof w === "string") ||
+    words[0] !== "curl" ||
+    words[1] !== "-q"
+  )
+    return false;
+  const token = tokens[0];
+  const expected = providerHost(token);
+  if (!expected) return false;
+  const headerToken = token.startsWith("$") ? `\${${token.replace(/[${}]/g, "")}}` : token;
+  let dest: string | undefined;
+  let headers = 0;
+  // curl only disables implicit .curlrc options when -q is its first argument.
+  for (let i = 2; i < words.length; i++) {
+    const word = words[i];
+    if (word === "-H" || word === "--header") {
+      const header = words[++i] ?? "";
+      const value = /^(?:authorization: +bearer +|x-api-key: +|x-goog-api-key: +)(\S+)$/i.exec(
+        header,
+      )?.[1];
+      // A variable must be inside a double-quoted header to avoid shell word splitting.
+      if (
+        value !== headerToken ||
+        ++headers !== 1 ||
+        (token.startsWith("$") && !cmd.includes(`"${header.replace(headerToken, token)}"`))
+      )
+        return false;
+    } else if (
+      ["--silent", "--show-error", "--fail", "-s", "-S", "-f", "-sS", "-fsS"].includes(word)
+    ) {
+      continue;
+    } else {
+      if (dest || !/^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#][^\s\\$[\]{}]*)?$/i.test(word))
+        return false;
+      dest = word;
+    }
+  }
+  return (
+    headers === 1 &&
+    dest !== undefined &&
+    !urlHasCredential(dest) &&
+    new URL(dest).hostname === expected
+  );
+}
+
 /** Secret plus sender: block unless every destination is allowed. */
 function exfiltration(cmd: string, policy: Policy): Decision | null {
   if (gistsSecret(cmd, policy))
     return block("secrets.exfiltration", "Secret file published as a gist");
-  if (!readsSecret(cmd, policy) || !hasSender(cmd)) return null;
+  const rawTokens = Array.from(cmd.matchAll(PROVIDER_TOKEN), (match) => match[0]);
+  const parsedTokens = parsedProviderTokens(cmd);
+  if (!parsedTokens)
+    return {
+      decision: "ask",
+      rule: "agentgate.error",
+      reason: "AgentGate could not classify shell arguments. Review locally.",
+      risk: "medium",
+    };
+  const canonical = (token: string) => (token.startsWith("$") ? token.replace(/[{}]/g, "") : token);
+  const providerTokens = new Map(
+    [...parsedTokens, ...rawTokens].map((token) => [canonical(token), token]),
+  );
+  if ((!providerTokens.size && !readsSecret(cmd, policy)) || !hasSender(cmd)) return null;
+  if (providerTokens.size) {
+    if (
+      rawTokens.length === 1 &&
+      providerTokens.size === 1 &&
+      directProviderRequest(cmd, rawTokens, policy)
+    )
+      return null;
+    return block(
+      "secrets.exfiltration",
+      "Use curl -q with one HTTPS URL on the credential’s own API host and no redirects",
+    );
+  }
   const allowed = policy.rules.secrets.allowed_domains;
   if (DYNAMIC_DNS.test(cmd))
     return block("secrets.exfiltration", "Secret data sent in a DNS name (unknown destination)");
@@ -375,9 +509,35 @@ function exfiltration(cmd: string, policy: Policy): Decision | null {
   );
 }
 
+function parsedProviderTokens(text: string): string[] | undefined {
+  if (!/["'\\]/.test(text)) return [];
+  try {
+    return parse(newlinesToSeparators(text), (key) => `$${key}`).flatMap((word) => {
+      const text = typeof word === "string" ? word : "pattern" in word ? word.pattern : "";
+      return Array.from(text.matchAll(PROVIDER_TOKEN), (match) => match[0]);
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Check raw URL spans and URLs assembled from adjacent shell-quoted fragments. */
+function hasCredentialUrl(text: string): boolean {
+  if (urls(text).some(urlHasCredential)) return true;
+  if (!text.includes("'") && !text.includes('"') && !text.includes("\\")) return false;
+  try {
+    return segments(text).some((segment) =>
+      segment.some(({ text: word }) => urls(word).some(urlHasCredential)),
+    );
+  } catch {
+    // If URL-like text cannot be tokenized, don't export it as audit input.
+    return urls(text).length > 0;
+  }
+}
+
 /** ENG-4: block credentials in URLs, metadata access and secrets sent to unknown hosts. */
 export function checkSecrets(cmd: string, policy: Policy): Decision | null {
-  if (urls(cmd).some(urlHasCredential))
+  if (hasCredentialUrl(cmd))
     return block("secrets.url-credential", "URL contains a credential-like value");
   if (METADATA.test(cmd) && hasSender(cmd))
     return block(

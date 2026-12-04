@@ -32,6 +32,7 @@ describe("Hook fails safe", () => {
       throw new Error("boom");
     });
     expect(r.decision?.rule).toBe("agentgate.error");
+    expect(r.decision?.reason).not.toContain("boom");
   });
   it("unguarded tool returns no decision", () =>
     expect(evaluateHook(JSON.stringify({ tool_name: "Read" })).decision).toBeNull());
@@ -48,6 +49,21 @@ describe("Production targets from MCP server names (ENG-5)", () => {
     expect(toAction({ tool_name: "mcp__main-db__query", tool_input: { sql: "x" } })?.target).toBe(
       "main-db",
     ));
+  it("uses only a canonical configured MCP label for reviewer context", () => {
+    const server = evaluateHook(
+      mcp("mcp__main-db__query", { sql: "SELECT 1", target: "untrusted" }),
+      prodPolicy(["Main-DB"]),
+    );
+    expect(server.verifiedTarget).toBe("Main-DB");
+    const shell = evaluateHook(
+      JSON.stringify({
+        tool_name: "Bash",
+        tool_input: { command: "printf ok", target: "main-db" },
+      }),
+      prodPolicy(["main-db"]),
+    );
+    expect(shell.verifiedTarget).toBeUndefined();
+  });
   it("ALTER on a production server asks", () =>
     expect(decideMcp("mcp__main-db__query", { sql: "ALTER TABLE t ADD c int" })?.decision).toBe(
       "ask",
@@ -97,12 +113,10 @@ describe("Production targets from MCP server names (ENG-5)", () => {
       evaluateHook(bash('psql -h main-db -c "ALTER TABLE t ADD c int"'), prodPolicy(["main-db"]))
         .action?.target,
     ).toBe("main-db"));
-  it("Bash mysql URL to production asks for writes", () =>
+  it("Bash mysql URL to production asks for writes without embedded credentials", () =>
     expect(
-      evaluateHook(
-        bash("mysql mysql://u@main-db.internal:3306/app -e 'x'"),
-        prodPolicy(["main-db"]),
-      ).decision?.decision,
+      evaluateHook(bash("mysql mysql://main-db.internal:3306/app -e 'x'"), prodPolicy(["main-db"]))
+        .decision?.decision,
     ).toBe("ask"));
   it("Bash without a db client has no target", () =>
     expect(

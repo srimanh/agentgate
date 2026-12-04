@@ -252,6 +252,39 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
     expect(Buffer.byteLength(capturedBody, "utf8")).toBeLessThanOrEqual(16 * 1024);
   });
 
+  it.each([
+    "https://fixture:placeholder@example.test/",
+    "https://example.test/?key=%73k-synthetic012345678901&other=%ZZ",
+    "postgresql://fixture:placeholder@example.test/db",
+    "https://example.test/?key=sample&token=fixturevalue0123456789012345",
+    "https://example.test/?pass%77ord=a%21b",
+  ])("omits credential-bearing URLs and untrusted metadata from approvals", async (url) => {
+    vi.stubEnv("AGENTGATE_API_URL", "http://127.0.0.1:4321");
+    vi.stubEnv("AGENTGATE_PROJECT_KEY", "synthetic-key");
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(jsonRes(400, {}));
+    await resolveApproval(
+      { ...askAction, target: "private-target-fixture", input: `curl '${url}'` },
+      { ...askDecision, reason: `Review ${url}` },
+      { fetchFn: fetchFn as typeof fetch },
+    );
+    const body = String(fetchFn.mock.calls[0]?.[1]?.body ?? "");
+    expect(JSON.parse(body).input).toContain("[REDACTED");
+    expect(body).not.toContain(url);
+    expect(body).not.toContain("private-target-fixture");
+  });
+
+  it("sends only independently supplied target context to the reviewer", async () => {
+    vi.stubEnv("AGENTGATE_API_URL", "http://127.0.0.1:4321");
+    vi.stubEnv("AGENTGATE_PROJECT_KEY", "synthetic-key");
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(jsonRes(400, {}));
+    await resolveApproval({ ...askAction, target: "unverified-fixture" }, askDecision, {
+      fetchFn,
+      verifiedTarget: "configured-db",
+    });
+    const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body));
+    expect(body.target).toBe("configured-db");
+  });
+
   it("ALLOW and BLOCK bypass /api/approvals and use only telemetry reporting", async () => {
     const cwd = makeTempRepo();
     const resolveMock = vi.fn();
@@ -817,7 +850,8 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(failingResolve).toHaveBeenCalledTimes(1);
       expect(reportMock).not.toHaveBeenCalled();
       expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("ask");
-      expect(errChunks.join("")).toContain("boom-inside-resolver");
+      expect(errChunks.join("")).toContain("approval resolution error");
+      expect(errChunks.join("")).not.toContain("boom-inside-resolver");
 
       // 2. Unknown production MCP tool (action === null, non-DB target) skips /api/approvals
       const { readFileSync } = require("node:fs") as typeof import("node:fs");
@@ -842,6 +876,68 @@ describe("CLI-ASK approval client and hook integration (#31)", () => {
       expect(unknownOut.hookSpecificOutput.permissionDecisionReason).toContain(
         "[prod.unknown-tool]",
       );
+
+      // A tool-supplied production destination is not enough for Slack approval.
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "Bash",
+          tool_input: { command: "printf review", target: "prod-db" },
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput).toMatchObject({
+        permissionDecision: "ask",
+        permissionDecisionReason: expect.stringContaining("Destination is not verified"),
+      });
+
+      // A different winning ASK cannot hide a production destination.
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "Bash",
+          tool_input: { command: `psql -h prod-db -c 'DROP INDEX fixture'`, target: "staging" },
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput.permissionDecision).toBe("ask");
+
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "mcp__prod-db__query",
+          tool_input: { sql: `UPDATE fixture SET value = '${"x".repeat(500)}' WHERE id = 1` },
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput).toMatchObject({
+        permissionDecision: "ask",
+        permissionDecisionReason: expect.stringContaining("full action cannot be shown"),
+      });
+
+      outChunks.length = 0;
+      stdinSpy.mockImplementation(async function* () {
+        yield JSON.stringify({
+          session_id: "s",
+          tool_name: "mcp__prod-db__query",
+          tool_input: {
+            sql: "UPDATE fixture SET value = 2 WHERE id = 1",
+            project: "other-fixture",
+          },
+        });
+      });
+      await runHook(failingResolve, reportMock);
+      expect(failingResolve).not.toHaveBeenCalled();
+      expect(JSON.parse(outChunks.join("")).hookSpecificOutput).toMatchObject({
+        permissionDecision: "ask",
+        permissionDecisionReason: expect.stringContaining("full action cannot be shown"),
+      });
 
       // 3. agentgate.error (invalid JSON) skips /api/approvals
       outChunks.length = 0;

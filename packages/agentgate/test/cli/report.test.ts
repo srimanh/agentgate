@@ -193,7 +193,7 @@ describe("reporting and hook resilience (CLI-3)", () => {
     await expect(sendEvent(sampleAction, sampleDecision)).resolves.toBeUndefined();
   });
 
-  it("2-4. posts to /api/events with auth header and truncates inputs over 4000 chars", async () => {
+  it("posts authenticated events without raw input or decision reasons", async () => {
     let seenUrl = "";
     let seenMethod = "";
     let seenKey = "";
@@ -225,7 +225,81 @@ describe("reporting and hook resilience (CLI-3)", () => {
     expect(seenBody).not.toBeNull();
     expect(seenBody?.decision).toBe("allow");
     expect(typeof seenBody?.input).toBe("string");
-    expect((seenBody?.input as string).length).toBe(4000);
+    expect(seenBody?.input).toBe("[REDACTED: input omitted from telemetry]");
+    expect(seenBody?.reason).toBe("AgentGate decision: allow. See the rule for context.");
+  });
+
+  it.each([
+    "https://fixture:placeholder@example.test/",
+    "https://example.test/?key=%73k-synthetic012345678901&other=%ZZ",
+    "postgresql://fixture:placeholder@example.test/db",
+    "https://example.test/?key=sample&token=fixturevalue0123456789012345",
+    "https://example.test/?note=a%26b&pass%77ord=a%21b",
+    "https://example.test/#pwd=x",
+  ])("omits credential-bearing URL and untrusted metadata from the event", async (fixtureUrl) => {
+    let body = "";
+    const { url } = await startServer((req, res) => {
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        res.writeHead(201).end();
+      });
+    });
+    process.env.AGENTGATE_API_URL = url;
+    process.env.AGENTGATE_PROJECT_KEY = "synthetic-test-key";
+    await sendEvent(
+      { ...sampleAction, target: "private-target-fixture", input: `curl '${fixtureUrl}'` },
+      {
+        decision: "block",
+        rule: "secrets.url-credential",
+        reason: `Credential in ${fixtureUrl}`,
+        risk: "high",
+      },
+    );
+    expect(JSON.parse(body).input).toContain("[REDACTED");
+    expect(body).not.toContain(fixtureUrl);
+    expect(body).not.toContain("private-target-fixture");
+  });
+
+  it("omits database passwords and unclassified shell input from telemetry", async () => {
+    const received: string[] = [];
+    const { url } = await startServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      req.on("end", () => {
+        received.push(body);
+        res.writeHead(201).end();
+      });
+    });
+    process.env.AGENTGATE_API_URL = url;
+    process.env.AGENTGATE_PROJECT_KEY = "synthetic-test-key";
+    for (const input of ["PGPASSWORD=fixture-private psql", "printf 'unclosed-fixture"]) {
+      await sendEvent({ ...sampleAction, input }, sampleDecision);
+    }
+    expect(received).toHaveLength(2);
+    for (const body of received) {
+      expect(JSON.parse(body).input).toContain("[REDACTED");
+      expect(body).not.toMatch(/fixture-private|unclosed-fixture/);
+    }
+  });
+
+  it("rejects a telemetry redirect without contacting its destination", async () => {
+    let requests = 0;
+    const destination = await startServer((_req, res) => {
+      requests++;
+      res.end();
+    });
+    const api = await startServer((_req, res) => {
+      res.writeHead(307, { location: destination.url }).end();
+    });
+    process.env.AGENTGATE_API_URL = api.url;
+    process.env.AGENTGATE_PROJECT_KEY = "synthetic-test-key";
+    await expect(sendEvent(sampleAction, sampleDecision)).rejects.toThrow();
+    expect(requests).toBe(0);
   });
 
   it("7-9. aborts a hanging server cleanly at the bounded reporting timeout", async () => {
