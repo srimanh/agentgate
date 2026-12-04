@@ -44,6 +44,7 @@ export async function submitApprovalDecision(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
+      signal: AbortSignal.timeout(10_000),
     });
 
     const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -57,6 +58,9 @@ export async function submitApprovalDecision(
       };
     }
 
+    if (body?.ok !== true || res.redirected) {
+      return { ok: false, error: "Unexpected decision response. Refresh before trying again." };
+    }
     return { ok: true };
   } catch {
     return {
@@ -219,20 +223,39 @@ export function ApprovalsPanel() {
     setDecisionError(null);
     setPendingIds((prev) => ({ ...prev, [approvalId]: true }));
 
+    let succeeded = false;
     try {
       const result = await submitApprovalDecision(approvalId, action);
+      succeeded = result.ok;
       if (!result.ok) {
         setDecisionError(result.error);
       }
     } finally {
-      inFlightRef.current.delete(approvalId);
-      setPendingIds((prev) => {
-        const next = { ...prev };
-        delete next[approvalId];
-        return next;
-      });
+      // Keep a confirmed decision locked until the authoritative feed removes it.
+      // Realtime can lag or disconnect; re-enabling would invite duplicate decisions.
+      if (!succeeded) {
+        inFlightRef.current.delete(approvalId);
+        setPendingIds((prev) => {
+          const next = { ...prev };
+          delete next[approvalId];
+          return next;
+        });
+      }
     }
   }
+
+  useEffect(() => {
+    const visible = new Set(pending.map((approval) => approval.id));
+    for (const id of inFlightRef.current) {
+      if (!visible.has(id)) inFlightRef.current.delete(id);
+    }
+    setPendingIds((previous) => {
+      const entries = Object.entries(previous).filter(([id]) => visible.has(id));
+      return entries.length === Object.keys(previous).length
+        ? previous
+        : Object.fromEntries(entries);
+    });
+  }, [pending]);
 
   const error = decisionError ?? (approvalsState.status === "error" ? approvalsState.error : null);
 

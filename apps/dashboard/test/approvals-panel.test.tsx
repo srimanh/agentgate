@@ -239,6 +239,7 @@ describe("ApprovalsPanel", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "approve" }),
+      signal: expect.any(AbortSignal),
     });
 
     const denyFetch = vi.fn().mockResolvedValue({
@@ -266,6 +267,37 @@ describe("ApprovalsPanel", () => {
     expect(
       await submitApprovalDecision("a-123", "deny", networkFetch as unknown as typeof fetch),
     ).toEqual({ ok: false, error: "Network error while trying to deny approval." });
+  });
+
+  it("rejects redirected, malformed and negative success responses", async () => {
+    for (const response of [
+      { ok: true, redirected: true, json: async () => ({ ok: true }) },
+      { ok: true, json: async () => ({ ok: false }) },
+      {
+        ok: true,
+        json: async () => {
+          throw new Error("HTML login page");
+        },
+      },
+    ]) {
+      const fetchFn = vi.fn().mockResolvedValue(response);
+      expect(await submitApprovalDecision("a1", "approve", fetchFn)).toEqual({
+        ok: false,
+        error: "Unexpected decision response. Refresh before trying again.",
+      });
+    }
+  });
+
+  it("bounds decision requests to ten seconds", async () => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const fetchFn = vi.fn().mockRejectedValue(new DOMException("Timed out", "TimeoutError"));
+    expect(await submitApprovalDecision("a1", "approve", fetchFn)).toEqual({
+      ok: false,
+      error: "Network error while trying to approve approval.",
+    });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(fetchFn.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 
   it('renders inside LiveDashboard data-slot="approvals-panel"', () => {
