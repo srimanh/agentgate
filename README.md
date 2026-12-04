@@ -43,7 +43,7 @@ Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tool
 ## Quick start
 
 ```bash
-# Once published to npm, or after installing the local tarball (npm install ./agentgate-0.1.0.tgz)
+npm install -D --save-exact --ignore-scripts agentgate-guard@0.1.0
 npx agentgate init          # writes agentgate.yaml + .claude/settings.json hook
 npx agentgate test --sql "DROP TABLE users"
 # BLOCK  [sql.no-drop]  DROP table is not allowed

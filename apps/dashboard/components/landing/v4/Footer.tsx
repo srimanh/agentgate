@@ -5,6 +5,7 @@ import { Wordmark } from "./Wordmark";
 const LINKS = [
   { label: "GitHub", href: site.repo },
   { label: "Docs", href: `${site.repo}#readme` },
+  { label: "npm", href: site.npm },
   { label: "Dashboard", href: "/dashboard" },
   { label: "Security policy", href: `${site.repo}/blob/main/SECURITY.md` },
   { label: "Changelog", href: `${site.repo}/blob/main/CHANGELOG.md` },
