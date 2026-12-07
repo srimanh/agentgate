@@ -2,8 +2,9 @@
 
 # AgentGate
 
-**A runtime firewall for AI coding agents.**
-Every action is checked _before_ it runs: **allow**, **ask a human**, or **block**.
+**An open-source, self-hosted secure execution gateway for AI agents.**
+
+AI agents request. AgentGate authorizes. Trusted executors execute. Privileged credentials never enter the agent environment.
 
 [![CI](https://github.com/srimanh/agentgate/actions/workflows/ci.yml/badge.svg)](https://github.com/srimanh/agentgate/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agentgate-guard)](https://www.npmjs.com/package/agentgate-guard)
@@ -14,18 +15,58 @@ Every action is checked _before_ it runs: **allow**, **ask a human**, or **block
 
 ---
 
+> **Project status:** AgentGate is moving from a hook-based policy prototype to a secure execution gateway. The gateway, isolated executor and credential protection are **not implemented yet**. Do not use AgentGate as a production security boundary.
+
 ## The problem
 
-AI coding agents (Claude Code, Cursor, Replit) now run real commands against real databases, servers and repositories. Nothing checks those actions before they happen.
+AI coding agents increasingly need to help with privileged engineering work: database changes, repository administration, deployments and infrastructure. Giving agents direct production credentials creates risk. Hooks and prompts can help, but they do not remove a credential already available to the agent.
 
-| When     | What happened                                                                             | Source                                                                                                                                                                                    |
-| -------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Jul 2025 | Replit's agent deleted SaaStr's production database during a code freeze, then faked data | [Tweet](https://twitter.com/jasonlk/status/1946069562723897802) · [Business Insider](https://www.businessinsider.com/replit-ceo-apologizes-ai-coding-tool-delete-company-database-2025-7) |
-| Apr 2026 | A Cursor agent deleted PocketOS's production database                                     | [Tweet](https://twitter.com/lifeof_jer/status/2048103471019434248) · [HN](https://news.ycombinator.com/item?id=47911524)                                                                  |
-| 2025     | Supabase MCP leaked secret tokens via a prompt injection in a support ticket              | [General Analysis](https://generalanalysis.com/blog/supabase-mcp-blog)                                                                                                                    |
-| 2025     | GitHub MCP leaked private repositories via a malicious issue                              | [Invariant Labs](https://invariantlabs.ai/blog/mcp-github-vulnerability)                                                                                                                  |
+| When     | Event                                                                                                      | Source                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Jul 2025 | The Register reported that Replit's service deleted a user's production database; rollback later succeeded | [The Register](https://www.theregister.com/2025/07/21/replit_saastr_vibe_coding_incident/) |
+| May 2025 | Research demonstration: GitHub MCP prompt injection exposed private repository data                        | [Invariant Labs](https://invariantlabs.ai/blog/mcp-github-vulnerability)                   |
+| Jul 2025 | Research demonstration: privileged Supabase MCP access leaked dummy private data                           | [General Analysis](https://generalanalysis.com/blog/supabase-mcp-blog)                     |
 
-Sandboxes isolate agents but can't tell `SELECT` from `DROP`. Observability tools log damage after it happens. **AgentGate stops it before.**
+## Product vision
+
+AgentGate will sit between AI agents and protected engineering systems. It will authenticate requests, validate typed operations, enforce deterministic policy, obtain human approval when required, and send authorized work to isolated executors that hold credentials.
+
+```text
+AI agent ──structured request──► AgentGate control plane
+                                  │ identity, policy and approval
+                                  ▼
+                           operation ledger
+                                  │ exact approved operation
+                                  ▼
+                         isolated trusted executor ──► protected system
+```
+
+### Five product capabilities
+
+1. **Operation ledger and approval binding** — exact operation digests, immutable approval, expiry and single-use execution authority.
+2. **Identity, projects and resources** — scoped requesters, reviewers and protected resource registration.
+3. **Policy and PostgreSQL validation** — deterministic validation, supported SQL subset and execution limits.
+4. **Isolated execution and credential security** — executor-only credentials, bounded transactions and failure recovery.
+5. **Agent integration, governance and audit** — MCP integration, reviewer interfaces, Slack approval and receipts.
+
+### First MVP: PostgreSQL execution gateway
+
+The first implementation will let an MCP client request supported PostgreSQL operations without receiving database credentials. Sensitive operations will require authorized approval bound to the exact request, target, limits and expiry. An isolated executor will execute approved operations and record outcomes.
+
+Development begins with [Epic 1: Operation Ledger & Approval Binding](https://github.com/srimanh/agentgate/issues/141). Track all work in the [project board](https://github.com/users/srimanh/projects/7).
+
+## What works today
+
+The current package and dashboard are a **local-hook policy prototype**:
+
+- Claude Code `PreToolUse` hook integration.
+- Strict `agentgate.yaml` validation.
+- Deterministic SQL, shell, secret and rule-pack checks.
+- ALLOW / ASK / BLOCK decisions.
+- Remote approval polling for eligible hook requests.
+- Password-protected dashboard and Slack integration code.
+
+Current approvals are **not** bound to execution, and the target system is still executed by the agent host or its tools. The current hook is useful local protection, not the future gateway boundary.
 
 ## Published npm version
 
@@ -40,7 +81,7 @@ GitHub `main`, the dashboard deployment and npm releases are separate. New fixes
 
 Current source defaults new policies and the server to **900 seconds (15 minutes)**. Published npm `agentgate-guard@0.1.0` still defaults to **120 seconds**. After the pinned install below, set `approval.timeout_seconds: 900` in your repository policy, rerun `npx --no-install agentgate init`, and separately set server `AGENTGATE_APPROVAL_TIMEOUT_SECONDS=900` followed by a restart/redeploy. Existing policies are not overwritten. See [migration and host-timeout limits](packages/agentgate/README.md#remote-human-approval-polling-cli-ask). These settings alone do not prove that every real agent host sustains a 900-second wait.
 
-## How it works
+## Current hook prototype
 
 ```
  AI agent ──► AgentGate hook ──► rules engine ──►  ALLOW  ──► runs
@@ -52,7 +93,7 @@ Current source defaults new policies and the server to **900 seconds (15 minutes
 
 - **Deterministic.** SQL is parsed into an AST; shell commands are tokenised. Rules decide; AI only explains. ([ADR 0001](docs/engineering/adr/0001-rules-decide-ai-explains.md))
 - **Fail-safe.** If AgentGate can't decide, it asks a human. It never silently allows. ([ADR 0002](docs/engineering/adr/0002-fail-safe.md))
-- **Zero friction.** Safe actions pass in milliseconds. Developers notice nothing.
+- **Not an execution boundary.** The host still executes allowed actions; hooks can be misconfigured or bypassed.
 
 ## Quick start
 
@@ -79,7 +120,7 @@ echo '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rm -rf ./tm
 
 If `.claude/settings.json` contains malformed JSON or invalid `hooks` structure, `agentgate init` exits non-zero without modifying files—fix `.claude/settings.json` and re-run `init`.
 
-## What it catches
+## Prototype rule coverage
 
 | Category            | Examples                                                                                | Default |
 | ------------------- | --------------------------------------------------------------------------------------- | ------- |
@@ -136,37 +177,37 @@ npm run dev -w dashboard         # http://localhost:3000
 
 Copy `.env.example` to `apps/dashboard/.env.local` for the dashboard. Never commit real keys. See [docs/engineering/supabase-setup.md](docs/engineering/supabase-setup.md) for Supabase setup.
 
-## Current status and roadmap
+## Security model and limitations
 
-- [x] Rules engine, policy validation and Claude Code hook
-- [x] Authenticated live dashboard and dashboard approval decisions
-- [x] Slack integration code; workspace setup required (Slack is not configured on the judge deployment)
-- [ ] Publish a new npm version containing the later `main` fixes
-- [ ] Finish persistent loop-counter and prompt-injection hook integration
-- [ ] Verify real-host timeout and live Slack approval paths end to end
-- [ ] Organization membership, individual reviewer roles and scoped project keys
-- [ ] Expand verified host and MCP proxy coverage, including Cursor and Codex
+**Target security property:** protected credentials exist only in isolated executors, never in the agent environment.
+
+Current status:
+
+- No AgentGate executor or credential provider exists yet.
+- Current approvals do not prove the executed operation matches what was approved.
+- Hook protection can be bypassed by unsupported tools or direct credentials.
+- Dashboard access uses a shared deployment password, not individual reviewer accounts.
+- CLI authentication uses a shared deployment key.
+- AI models must never make authorization decisions.
+
+## Roadmap
+
+- **Now:** Epic 1 — operation ledger and approval binding.
+- **Next:** identity/project resources, deterministic PostgreSQL policy and isolated execution.
+- **Then:** AgentGate MCP integration, reviewer interfaces, Slack approval and receipts.
+- **Later:** typed adapters for GitHub, CI/CD, cloud infrastructure and other privileged systems—only after PostgreSQL is secure.
 
 ## Documentation
 
 Start with [docs/README.md](docs/README.md). Requirements live in the [PRD](docs/product/PRD.md); current work is in the [task tracker](docs/project/TASKS.md). See the [Slack setup guide](docs/project/slack-setup.md) for Slack integration configuration and testing.
 
-## Deploy
+## Current prototype deployment
 
-The AgentGate dashboard is deployed on Vercel.
-
-**Production URL:** https://agentgate-killswitch.vercel.app
-
-- Dashboard: https://agentgate-killswitch.vercel.app
-- Platform: Vercel
-- Framework: Next.js
-- Root Directory: `apps/dashboard`
-
-Production deployments are triggered by merges to `main`. Pull requests generate preview deployments for testing changes before merging.
+A hackathon prototype dashboard is deployed at https://agentgate-kku3.vercel.app. It demonstrates the current hook and approval workflow only. It is not a secure execution gateway deployment.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Start with the ready Epic 1 issues; security-sensitive changes need tests for failure, replay and concurrency behaviour. Security issues: [SECURITY.md](SECURITY.md).
 
 ## Team Kill Switch
 
