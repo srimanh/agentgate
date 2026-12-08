@@ -1,10 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { parseEvent } from "@/lib/events";
+import { sendAlert, shouldSendBlockAlert } from "@/lib/slack";
 import { serverDb } from "@/lib/supabase";
 
 // API-1: the npm package posts every decision here.
-// TODO(SLK-3): if decision === "block", post Slack alert.
+// SLK-3: post a red Slack alert after saving high-risk (configurable) blocked events.
 
 export const runtime = "nodejs";
 
@@ -20,6 +21,34 @@ function keyMatches(given: string | null, expected: string): boolean {
 
 function error(status: number, message: string, extra: object = {}) {
   return NextResponse.json({ error: message, ...extra }, { status });
+}
+
+function resolveRequestBaseUrl(req: Request): string | undefined {
+  try {
+    const requestUrl = new URL(req.url);
+    const forwardedProto = req.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    const protocol =
+      forwardedProto === "http" || forwardedProto === "https"
+        ? `${forwardedProto}:`
+        : requestUrl.protocol;
+    if (protocol !== "http:" && protocol !== "https:") return undefined;
+
+    const host =
+      req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+      req.headers.get("host")?.split(",")[0]?.trim() ||
+      requestUrl.host;
+    if (!host || /[\s/@?\\#]/.test(host)) return undefined;
+
+    const originUrl = new URL(`${protocol}//${host}`);
+    if (originUrl.username || originUrl.password) return undefined;
+    return originUrl.origin;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function POST(req: Request) {
@@ -49,6 +78,30 @@ export async function POST(req: Request) {
       .select("id")
       .single();
     if (dbError || !data) throw new Error(dbError?.message ?? "no row returned");
+
+    if (shouldSendBlockAlert(parsed.row)) {
+      try {
+        const alert = await sendAlert(
+          { ...parsed.row, id: data.id },
+          { baseUrl: resolveRequestBaseUrl(req) },
+        );
+        if (!alert.ok) {
+          if (alert.error === "Missing Slack environment variables") {
+            console.warn(
+              "[api/events] slack alert skipped: Slack environment variables not configured",
+            );
+          } else {
+            console.error("[api/events] slack alert failed:", alert.error ?? "unknown error");
+          }
+        }
+      } catch (alertErr) {
+        console.error(
+          "[api/events] slack alert failed:",
+          alertErr instanceof Error ? alertErr.message : alertErr,
+        );
+      }
+    }
+
     return NextResponse.json({ id: data.id }, { status: 201 });
   } catch (e) {
     console.error("[api/events] insert failed:", e instanceof Error ? e.message : e);
