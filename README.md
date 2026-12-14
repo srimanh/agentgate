@@ -53,7 +53,7 @@ AI agent ──structured request──► AgentGate control plane
 
 The first implementation will let an MCP client request supported PostgreSQL operations without receiving database credentials. Sensitive operations will require authorized approval bound to the exact request, target, limits and expiry. An isolated executor will execute approved operations and record outcomes.
 
-Development begins with [Epic 1: Operation Ledger & Approval Binding](https://github.com/srimanh/agentgate/issues/141). Track all work in the [project board](https://github.com/users/srimanh/projects/7).
+Development begins with [Epic 1: Operation Ledger & Approval Binding](https://github.com/srimanh/agentgate/issues/141). Track all work in the [project board](https://github.com/users/srimanh/projects/7). Full context: [Master Plan](docs/product/MASTER-PLAN.md).
 
 ## What works today
 
